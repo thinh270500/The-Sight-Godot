@@ -1,0 +1,31 @@
+[gd_scene format=3 uid="uid://djgmjfk10auwf"]
+
+[ext_resource type="Script" uid="uid://c4qufcd4kvb2k" path="res://test_monster.gd" id="1_htkhs"]
+[ext_resource type="Script" uid="uid://bixs38nuvfboy" path="res://monsters/light_reaction.gd" id="2_cxurq"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_1vivr"]
+size = Vector2(24, 24)
+
+[sub_resource type="Gradient" id="Gradient_6lc6j"]
+offsets = PackedFloat32Array(0, 0.12259615)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_1vivr"]
+gradient = SubResource("Gradient_6lc6j")
+width = 24
+height = 24
+fill_to = Vector2(0, 0.019097222)
+
+[node name="TestMonster" type="StaticBody2D" unique_id=843288793]
+collision_layer = 5
+collision_mask = 5
+script = ExtResource("1_htkhs")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1867148294]
+shape = SubResource("RectangleShape2D_1vivr")
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=839644075]
+texture = SubResource("GradientTexture2D_1vivr")
+
+[node name="LightReaction" type="Node" parent="." unique_id=472425451]
+script = ExtResource("2_cxurq")

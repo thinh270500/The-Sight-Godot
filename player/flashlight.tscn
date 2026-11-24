@@ -1,0 +1,10 @@
+[gd_scene format=3 uid="uid://durxrld4g2tqi"]
+
+[node name="Flashlight" type="Node2D" unique_id=522694762]
+
+[node name="Light" type="PointLight2D" parent="." unique_id=848524556]
+texture_filter = 2
+enabled = false
+color = Color(1, 0.9490196, 0.8392157, 1)
+energy = 1.2
+shadow_enabled = true

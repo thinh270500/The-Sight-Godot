@@ -1,0 +1,40 @@
+[gd_scene format=3 uid="uid://wmgt0mrl13cl"]
+
+[ext_resource type="Script" uid="uid://dn2rweh0klpmx" path="res://player/player.gd" id="1_oul6g"]
+[ext_resource type="PackedScene" uid="uid://durxrld4g2tqi" path="res://player/flashlight.tscn" id="2_rkbax"]
+[ext_resource type="Script" uid="uid://bnvgpxe0yos56" path="res://flashlight.gd" id="3_g1dw6"]
+[ext_resource type="Script" uid="uid://b1io6bjiygokk" path="res://player/ambient_light.gd" id="4_yw30f"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_1vivr"]
+size = Vector2(12, 30)
+
+[sub_resource type="PlaceholderTexture2D" id="PlaceholderTexture2D_8vrlf"]
+size = Vector2(16, 32)
+
+[node name="Player" type="CharacterBody2D" unique_id=65805963]
+position = Vector2(-1, 0)
+collision_layer = 2
+script = ExtResource("1_oul6g")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=357122467]
+shape = SubResource("RectangleShape2D_1vivr")
+
+[node name="Visuals" type="Node2D" parent="." unique_id=1021790011]
+
+[node name="Sprite2D" type="Sprite2D" parent="Visuals" unique_id=638206537]
+texture = SubResource("PlaceholderTexture2D_8vrlf")
+
+[node name="Camera2D" type="Camera2D" parent="." unique_id=1487583702]
+process_callback = 0
+position_smoothing_enabled = true
+position_smoothing_speed = 6.0
+
+[node name="Flashlight" parent="." unique_id=522694762 instance=ExtResource("2_rkbax")]
+position = Vector2(4, -6)
+script = ExtResource("3_g1dw6")
+
+[node name="AmbientLight" type="PointLight2D" parent="." unique_id=1795769079]
+texture_filter = 2
+color = Color(0.56078434, 0.6431373, 0.78431374, 1)
+shadow_enabled = true
+script = ExtResource("4_yw30f")
