@@ -3,6 +3,8 @@
 [ext_resource type="PackedScene" uid="uid://wmgt0mrl13cl" path="res://player/player.tscn" id="1_oismg"]
 [ext_resource type="Script" uid="uid://buvqhvot56b54" path="res://auto_occluder.gd" id="2_0btsk"]
 [ext_resource type="PackedScene" uid="uid://djgmjfk10auwf" path="res://monsters/test_monster.tscn" id="2_dspah"]
+[ext_resource type="PackedScene" uid="uid://bo1yp7q5eunak" path="res://ui/debug_hud.tscn" id="4_0btsk"]
+[ext_resource type="PackedScene" uid="uid://bmloutsgwvhem" path="res://monsters/stalker.tscn" id="5_3gsvw"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_8vrlf"]
 size = Vector2(1280, 32)
@@ -102,10 +104,15 @@ color = Color(0.38219717, 0.60730124, 0.32466212, 1)
 metadata/_edit_use_anchors_ = true
 
 [node name="CanvasModulate" type="CanvasModulate" parent="." unique_id=2005463738]
-color = Color(0.019607844, 0.019607844, 0.03137255, 1)
+color = Color(0.05882353, 0.07058824, 0.101960786, 1)
 
 [node name="TestMonster" parent="." unique_id=843288793 instance=ExtResource("2_dspah")]
 position = Vector2(175, 253)
 
 [node name="TestMonster2" parent="." unique_id=969970693 instance=ExtResource("2_dspah")]
 position = Vector2(946, 286)
+
+[node name="Debug Overlay" parent="." unique_id=1652832491 instance=ExtResource("4_0btsk")]
+
+[node name="Stalker" parent="." unique_id=739252174 instance=ExtResource("5_3gsvw")]
+position = Vector2(328, 226)

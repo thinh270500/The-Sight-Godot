@@ -255,7 +255,7 @@ func _is_in_beam(point: Vector2) -> bool:
 # Quái bị chiếu = nằm trong hình chùm (cùng hình với texture) + không bị tường chắn
 func _update_lit_monsters() -> void:
 	var now: Dictionary = {}
-	if is_on:
+	if is_on and light.energy > _base_energy * 0.3:
 		var space := get_world_2d().direct_space_state
 		for node in get_tree().get_nodes_in_group("monsters"):
 			var m := node as Node2D

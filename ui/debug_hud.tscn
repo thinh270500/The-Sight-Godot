@@ -1,0 +1,29 @@
+[gd_scene format=3 uid="uid://bo1yp7q5eunak"]
+
+[ext_resource type="Script" uid="uid://3m13c3ld35ba" path="res://debug_hud.gd" id="1_6xdpc"]
+
+[node name="Debug Overlay" type="CanvasLayer" unique_id=1652832491]
+layer = 10
+script = ExtResource("1_6xdpc")
+
+[node name="PanelContainer" type="PanelContainer" parent="." unique_id=805686966]
+offset_right = 40.0
+offset_bottom = 40.0
+
+[node name="VBoxContainer" type="VBoxContainer" parent="PanelContainer" unique_id=1667817406]
+layout_mode = 2
+
+[node name="ThreatLabel" type="Label" parent="PanelContainer/VBoxContainer" unique_id=1913833214]
+layout_mode = 2
+
+[node name="ThreatBar" type="ProgressBar" parent="PanelContainer/VBoxContainer" unique_id=1002850928]
+layout_mode = 2
+
+[node name="IntensityLabel" type="Label" parent="PanelContainer/VBoxContainer" unique_id=1091995226]
+layout_mode = 2
+
+[node name="IntensityBar" type="ProgressBar" parent="PanelContainer/VBoxContainer" unique_id=614503545]
+layout_mode = 2
+
+[node name="StalkerStateLabel" type="Label" parent="PanelContainer/VBoxContainer" unique_id=1039767070]
+layout_mode = 2

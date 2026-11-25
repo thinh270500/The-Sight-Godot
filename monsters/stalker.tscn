@@ -1,0 +1,31 @@
+[gd_scene format=3 uid="uid://bmloutsgwvhem"]
+
+[ext_resource type="Script" uid="uid://bixs38nuvfboy" path="res://monsters/light_reaction.gd" id="1_8kge8"]
+[ext_resource type="Script" uid="uid://cwuwugc1gpcnp" path="res://monsters/stalker_v0.gd" id="1_cnc3n"]
+
+[sub_resource type="PlaceholderTexture2D" id="PlaceholderTexture2D_1vivr"]
+size = Vector2(30, 30)
+
+[sub_resource type="CapsuleShape2D" id="CapsuleShape2D_1vivr"]
+radius = 16.0
+height = 32.0
+
+[node name="Stalker" type="CharacterBody2D" unique_id=739252174]
+collision_layer = 4
+script = ExtResource("1_cnc3n")
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=849084645]
+texture = SubResource("PlaceholderTexture2D_1vivr")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=965678025]
+shape = SubResource("CapsuleShape2D_1vivr")
+
+[node name="LightTarget" type="Marker2D" parent="." unique_id=977592966]
+
+[node name="EdgeCheck" type="RayCast2D" parent="." unique_id=1927600979]
+position = Vector2(12, 0)
+target_position = Vector2(0, 24)
+collision_mask = 5
+
+[node name="LightReaction" type="Node" parent="." unique_id=460887896]
+script = ExtResource("1_8kge8")
