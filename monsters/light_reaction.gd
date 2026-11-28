@@ -26,6 +26,15 @@ var state: State = State.NORMAL
 var _lit: bool = false
 var _timer: float = 0.0
 
+func force_dazzle() -> void:
+	if not enabled:
+		return
+	exposure = 1.0
+	exposure_changed.emit(exposure)
+	state = State.DAZZLED
+	_timer = dazzle_duration
+	dazzled.emit()
+
 
 # Flashlight gọi hàm này (qua set_lit của quái) khi quái vào / ra khỏi chùm sáng.
 func set_lit(lit: bool) -> void:

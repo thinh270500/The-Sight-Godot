@@ -27,3 +27,6 @@ layout_mode = 2
 
 [node name="StalkerStateLabel" type="Label" parent="PanelContainer/VBoxContainer" unique_id=1039767070]
 layout_mode = 2
+
+[node name="DirectorLabel" type="Label" parent="PanelContainer/VBoxContainer" unique_id=518674808]
+layout_mode = 2

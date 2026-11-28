@@ -10,6 +10,9 @@ size = Vector2(30, 30)
 radius = 16.0
 height = 32.0
 
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_1vivr"]
+size = Vector2(31, 31)
+
 [node name="Stalker" type="CharacterBody2D" unique_id=739252174]
 collision_layer = 4
 script = ExtResource("1_cnc3n")
@@ -29,3 +32,12 @@ collision_mask = 5
 
 [node name="LightReaction" type="Node" parent="." unique_id=460887896]
 script = ExtResource("1_8kge8")
+
+[node name="HitBox" type="Area2D" parent="." unique_id=1605750360]
+collision_layer = 0
+collision_mask = 2
+monitoring = false
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HitBox" unique_id=1868347592]
+position = Vector2(0.5, 0)
+shape = SubResource("RectangleShape2D_1vivr")

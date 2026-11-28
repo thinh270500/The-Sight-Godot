@@ -5,6 +5,7 @@
 [ext_resource type="PackedScene" uid="uid://djgmjfk10auwf" path="res://monsters/test_monster.tscn" id="2_dspah"]
 [ext_resource type="PackedScene" uid="uid://bo1yp7q5eunak" path="res://ui/debug_hud.tscn" id="4_0btsk"]
 [ext_resource type="PackedScene" uid="uid://bmloutsgwvhem" path="res://monsters/stalker.tscn" id="5_3gsvw"]
+[ext_resource type="Script" uid="uid://b02bq5pfgmquk" path="res://director/director.gd" id="6_fiank"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_8vrlf"]
 size = Vector2(1280, 32)
@@ -40,7 +41,7 @@ offset_bottom = 16.0
 color = Color(0.788015, 0.31983626, 0.75488293, 1)
 
 [node name="PlatformA" type="StaticBody2D" parent="." unique_id=355361057]
-position = Vector2(203, 275)
+position = Vector2(205, 216)
 collision_mask = 0
 script = ExtResource("2_0btsk")
 
@@ -56,7 +57,7 @@ color = Color(0.38219717, 0.60730124, 0.32466212, 1)
 metadata/_edit_use_anchors_ = true
 
 [node name="WallA" type="StaticBody2D" parent="PlatformA" unique_id=645646021]
-position = Vector2(-510, -35)
+position = Vector2(-513, 26)
 rotation = 1.5707964
 collision_mask = 0
 script = ExtResource("2_0btsk")
@@ -107,7 +108,7 @@ metadata/_edit_use_anchors_ = true
 color = Color(0.05882353, 0.07058824, 0.101960786, 1)
 
 [node name="TestMonster" parent="." unique_id=843288793 instance=ExtResource("2_dspah")]
-position = Vector2(175, 253)
+position = Vector2(-242, 262)
 
 [node name="TestMonster2" parent="." unique_id=969970693 instance=ExtResource("2_dspah")]
 position = Vector2(946, 286)
@@ -116,3 +117,6 @@ position = Vector2(946, 286)
 
 [node name="Stalker" parent="." unique_id=739252174 instance=ExtResource("5_3gsvw")]
 position = Vector2(328, 226)
+
+[node name="Director" type="Node" parent="." unique_id=924434957]
+script = ExtResource("6_fiank")

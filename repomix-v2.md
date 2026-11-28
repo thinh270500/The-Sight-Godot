@@ -56,19 +56,34 @@ autoload/GameState.gd
 autoload/GameState.gd.uid
 autoload/Net.gd
 autoload/Net.gd.uid
+debug_hud.gd
+debug_hud.gd.uid
 flashlight.gd
 flashlight.gd.uid
 icon.svg
 icon.svg.import
 levels/factory/test_level.tscn
+levels/factory/test_level.tscn3465130115.tmp
+monsters/light_reaction.gd
+monsters/light_reaction.gd.uid
+monsters/stalker_v0.gd
+monsters/stalker_v0.gd.uid
+monsters/stalker.tscn
 monsters/test_monster.tscn
+monsters/threat_config.gd
+monsters/threat_config.gd.uid
+player/ambient_light.gd
+player/ambient_light.gd.uid
 player/flashlight.tscn
 player/player.gd
 player/player.gd.uid
 player/player.tscn
+player/threat_system.gd
+player/threat_system.gd.uid
 project.godot
 test_monster.gd
 test_monster.gd.uid
+ui/debug_hud.tscn
 ```
 
 # Files
@@ -3986,167 +4001,117 @@ func leave() -> void:
 uid://cufdcdhc8qvjo
 ````
 
-## File: flashlight.gd
+## File: debug_hud.gd
 ````
-class_name Flashlight
-extends Node2D
+extends CanvasLayer
 
-signal battery_changed(ratio: float)
-signal toggled(is_on: bool)
-signal monster_lit(monster: Node2D)
-signal monster_unlit(monster: Node2D)
+@export var threat_system_path: NodePath
+@export var toggle_key: Key = KEY_F3
 
-@export_group("Pin")
-@export var max_battery: float = 100.0
-@export var drain_per_second: float = 0.4
-@export var flicker_threshold: float = 0.2
+@export var stalker_path: NodePath
+var _stalker: Node
+var _stalker_retry_timer: float = 0.0
 
-@export_group("Chùm sáng")
-@export var cone_range: float = 170.0
-@export_range(5.0, 60.0) var outer_angle_deg: float = 18.0
-@export_range(0.0, 59.0) var inner_angle_deg: float = 14.0
-@export_range(0.0, 0.95) var plateau: float = 0.6
+@onready var threat_label: Label = $PanelContainer/VBoxContainer/ThreatLabel
+@onready var threat_bar: ProgressBar = $PanelContainer/VBoxContainer/ThreatBar
+@onready var intensity_label: Label = $PanelContainer/VBoxContainer/IntensityLabel
+@onready var intensity_bar: ProgressBar = $PanelContainer/VBoxContainer/IntensityBar
+@onready var stalker_state_label: Label = $PanelContainer/VBoxContainer/StalkerStateLabel
 
-@export_group("Điều khiển")
-@export var aim_with_mouse: bool = true
-@export_flags_2d_physics var los_mask: int = 33  # layer 1 + layer 6
-
-const TEX_SIZE := 256
-
-var battery: float
-var is_on: bool = false
-
-var _lit: Dictionary = {}
-var _flicker_time: float = 0.0
-var _base_energy: float
-
-@onready var light: PointLight2D = $Light
+var _threat_system: ThreatSystem
 
 
 func _ready() -> void:
-	battery = max_battery
-	_base_energy = light.energy
-	light.enabled = false
-	_build_cone()
+	threat_bar.min_value = 0.0
+	threat_bar.max_value = 100.0
+	intensity_bar.min_value = 0.0
+	intensity_bar.max_value = 100.0
+	set_stalker_state("NONE")
+	_connect_threat_system()
 
-
-func _physics_process(delta: float) -> void:
-	if is_multiplayer_authority():
-		_handle_input()
-		_aim()
-		_drain_battery(delta)
-	_update_flicker(delta)
-	_update_lit_monsters()
-
-
-func set_on(value: bool) -> void:
-	if value and battery <= 0.0:
-		value = false
-	if value == is_on:
-		return
-	is_on = value
-	light.enabled = is_on
-	toggled.emit(is_on)
-
-
-func recharge(amount: float) -> void:
-	battery = minf(battery + amount, max_battery)
-	battery_changed.emit(battery / max_battery)
-
-
-func _build_cone() -> void:
-	var outer := deg_to_rad(outer_angle_deg)
-	var inner := deg_to_rad(minf(inner_angle_deg, outer_angle_deg - 0.5))
-	var c := TEX_SIZE / 2.0
-
-	var img := Image.create_empty(TEX_SIZE, TEX_SIZE, false, Image.FORMAT_RGBA8)
-	for y in TEX_SIZE:
-		for x in TEX_SIZE:
-			var dx := x + 0.5 - c
-			var dy := y + 0.5 - c
-			var v := 0.0
-			if dx > 0.0:
-				var r := sqrt(dx * dx + dy * dy) / c
-				if r < 1.0:
-					var edge := smoothstep(outer, inner, absf(atan2(dy, dx)))
-					var fade := smoothstep(1.0, plateau, r)
-					v = clampf(edge * fade, 0.0, 1.0)
-			img.set_pixel(x, y, Color(v, v, v, 1.0))
-
-	light.texture = ImageTexture.create_from_image(img)
-	light.texture_scale = cone_range / c
-
-
-func _handle_input() -> void:
-	if Input.is_action_just_pressed("flashlight_toggle"):
-		set_on(not is_on)
-
-
-func _aim() -> void:
-	if aim_with_mouse:
-		rotation = (get_global_mouse_position() - global_position).angle()
+func _process(delta: float) -> void:
+	if _stalker == null or not is_instance_valid(_stalker):
+		_stalker_retry_timer -= delta
+		if _stalker_retry_timer <= 0.0:
+			_stalker_retry_timer = 0.25
+			_connect_stalker()
+			
+func _connect_stalker() -> void:
+	var target: Node = null
+	if not stalker_path.is_empty():
+		target = get_node_or_null(stalker_path)
 	else:
-		var player := get_parent() as Player
-		rotation = 0.0 if player == null or player.facing == 1 else PI
-
-
-func _drain_battery(delta: float) -> void:
-	if not is_on:
-		return
-	battery = maxf(battery - drain_per_second * delta, 0.0)
-	battery_changed.emit(battery / max_battery)
-	if battery <= 0.0:
-		set_on(false)
-
-
-func _update_flicker(delta: float) -> void:
-	if not is_on:
-		return
-	if battery / max_battery < flicker_threshold:
-		_flicker_time -= delta
-		if _flicker_time <= 0.0:
-			_flicker_time = randf_range(0.03, 0.2)
-			light.energy = _base_energy * randf_range(0.15, 1.0)
-	else:
-		light.energy = _base_energy
-
-
-# Quái bị chiếu = trong tầm + trong góc nón + không bị tường chắn
-func _update_lit_monsters() -> void:
-	var now: Dictionary = {}
-	if is_on:
-		var space := get_world_2d().direct_space_state
-		var half_angle := deg_to_rad(outer_angle_deg)
 		for node in get_tree().get_nodes_in_group("monsters"):
-			var m := node as Node2D
-			if m == null:
-				continue
-			var to_m: Vector2 = m.global_position - global_position
-			if to_m.length() > cone_range:
-				continue
-			if absf(angle_difference(global_rotation, to_m.angle())) > half_angle:
-				continue
-			var query := PhysicsRayQueryParameters2D.create(
-				global_position, m.global_position, los_mask)
-			if space.intersect_ray(query).is_empty():
-				now[m.get_instance_id()] = m
+			if node.has_signal("state_changed") and node.has_method("get_state_name"):
+				target = node
+				break
 
-	for id in now:
-		if not _lit.has(id):
-			_notify(now[id], true)
-	for id in _lit:
-		if not now.has(id) and is_instance_valid(_lit[id]):
-			_notify(_lit[id], false)
-	_lit = now
+	if target == null:
+		set_stalker_state("NONE")
+		return
+
+	_stalker = target
+	if not _stalker.state_changed.is_connected(set_stalker_state):
+		_stalker.state_changed.connect(set_stalker_state)
+	set_stalker_state(str(_stalker.call("get_state_name")))
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == toggle_key:
+			visible = not visible
 
 
-func _notify(monster: Node2D, lit: bool) -> void:
-	if lit:
-		monster_lit.emit(monster)
-	else:
-		monster_unlit.emit(monster)
-	if monster.has_method("set_lit"):
-		monster.set_lit(lit)
+func bind_threat_system(ts: ThreatSystem) -> void:
+	if _threat_system == ts:
+		return
+	if _threat_system != null:
+		if _threat_system.threat_changed.is_connected(_on_threat_changed):
+			_threat_system.threat_changed.disconnect(_on_threat_changed)
+		if _threat_system.intensity_changed.is_connected(_on_intensity_changed):
+			_threat_system.intensity_changed.disconnect(_on_intensity_changed)
+
+	_threat_system = ts
+	if _threat_system != null:
+		_threat_system.threat_changed.connect(_on_threat_changed)
+		_threat_system.intensity_changed.connect(_on_intensity_changed)
+		_on_threat_changed(_threat_system.threat, ThreatSystem.MAX_THREAT)
+		_on_intensity_changed(_threat_system.intensity, ThreatSystem.MAX_THREAT)
+
+
+func set_stalker_state(state_name: String) -> void:
+	stalker_state_label.text = "Stalker: %s" % state_name
+
+
+func _connect_threat_system() -> void:
+	if not threat_system_path.is_empty():
+		var ts := get_node_or_null(threat_system_path) as ThreatSystem
+		if ts != null:
+			bind_threat_system(ts)
+			return
+
+	# Tự tìm ThreatSystem đầu tiên trong group "players" nếu chưa gán NodePath
+	for node in get_tree().get_nodes_in_group("players"):
+		var ts := node.get_node_or_null("ThreatSystem") as ThreatSystem
+		if ts != null:
+			bind_threat_system(ts)
+			return
+
+
+func _on_threat_changed(value: float, max_value: float) -> void:
+	threat_bar.max_value = max_value
+	threat_bar.value = value
+	threat_label.text = "Threat: %.1f / %.0f" % [value, max_value]
+
+
+func _on_intensity_changed(value: float, max_value: float) -> void:
+	intensity_bar.max_value = max_value
+	intensity_bar.value = value
+	intensity_label.text = "Intensity: %.1f / %.0f" % [value, max_value]
+````
+
+## File: debug_hud.gd.uid
+````
+uid://3m13c3ld35ba
 ````
 
 ## File: flashlight.gd.uid
@@ -4206,13 +4171,15 @@ editor/scale_with_editor_scale=false
 editor/convert_colors_with_editor_theme=false
 ````
 
-## File: levels/factory/test_level.tscn
+## File: levels/factory/test_level.tscn3465130115.tmp
 ````
 [gd_scene format=3 uid="uid://b3n18hq1gxyay"]
 
 [ext_resource type="PackedScene" uid="uid://wmgt0mrl13cl" path="res://player/player.tscn" id="1_oismg"]
 [ext_resource type="Script" uid="uid://buvqhvot56b54" path="res://auto_occluder.gd" id="2_0btsk"]
 [ext_resource type="PackedScene" uid="uid://djgmjfk10auwf" path="res://monsters/test_monster.tscn" id="2_dspah"]
+[ext_resource type="PackedScene" uid="uid://bo1yp7q5eunak" path="res://ui/debug_hud.tscn" id="4_0btsk"]
+[ext_resource type="PackedScene" uid="uid://bmloutsgwvhem" path="res://monsters/stalker.tscn" id="5_3gsvw"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_8vrlf"]
 size = Vector2(1280, 32)
@@ -4233,6 +4200,7 @@ position = Vector2(100, 250)
 
 [node name="Floor" type="StaticBody2D" parent="." unique_id=1013315882]
 position = Vector2(320, 316)
+collision_layer = 33
 collision_mask = 0
 script = ExtResource("2_0btsk")
 
@@ -4311,13 +4279,383 @@ color = Color(0.38219717, 0.60730124, 0.32466212, 1)
 metadata/_edit_use_anchors_ = true
 
 [node name="CanvasModulate" type="CanvasModulate" parent="." unique_id=2005463738]
-color = Color(0.2509804, 0.2509804, 0.3137255, 1)
+color = Color(0.019607844, 0.019607844, 0.03137255, 1)
 
 [node name="TestMonster" parent="." unique_id=843288793 instance=ExtResource("2_dspah")]
 position = Vector2(175, 253)
 
 [node name="TestMonster2" parent="." unique_id=969970693 instance=ExtResource("2_dspah")]
 position = Vector2(946, 286)
+
+[node name="Debug Overlay" parent="." unique_id=1652832491 instance=ExtResource("4_0btsk")]
+
+[node name="Stalker" parent="." unique_id=739252174 instance=ExtResource("5_3gsvw")]
+position = Vector2(328, 226)
+base_color = null
+lit_color = null
+dazzled_color = null
+gravity = null
+lurk_speed = null
+stalk_speed = null
+attack_speed = null
+attack_duration = null
+retreat_speed = null
+retreat_duration = null
+edge_offset_x = null
+allow_debug_hotkeys = null
+````
+
+## File: monsters/light_reaction.gd
+````
+class_name LightReaction
+extends Node
+## Gắn làm node con của quái (tên "LightReaction").
+## Quái chỉ bị chói khi bị chiếu LIÊN TỤC đủ lâu. Quét đèn lướt qua chỉ làm đỏ nhẹ rồi nhạt đi.
+
+signal exposure_changed(ratio: float)  # 0..1, dùng để tint đỏ dần
+signal dazzled                         # đủ ngưỡng -> quái bỏ chạy / choáng
+signal recovered                       # hết choáng
+
+## Số giây phải chiếu liên tục để quái bị chói. Quét lướt qua (~0.2-0.3s) sẽ không đủ.
+@export var dazzle_time: float = 1
+## Số giây để mức tiếp xúc tụt từ đầy về 0 khi đèn rời đi.
+@export var decay_time: float = 0.4
+## Thời gian quái bị chói / bỏ chạy.
+@export var dazzle_duration: float = 2.0
+## Miễn nhiễm sau khi hồi, để người chơi không khóa quái bằng đèn mãi mãi.
+@export var immune_after: float = 3.0
+## Đặt false khi quái đang lao tới / chạy nước rút -> bỏ qua đèn (chiếu theo cũng không ăn thua).
+@export var enabled: bool = true
+
+enum State { NORMAL, DAZZLED, IMMUNE }
+
+var exposure: float = 0.0
+var state: State = State.NORMAL
+
+var _lit: bool = false
+var _timer: float = 0.0
+
+
+# Flashlight gọi hàm này (qua set_lit của quái) khi quái vào / ra khỏi chùm sáng.
+func set_lit(lit: bool) -> void:
+	_lit = lit
+
+
+func _physics_process(delta: float) -> void:
+	match state:
+		State.NORMAL:
+			var target := 1.0 if (_lit and enabled) else 0.0
+			var rate := (1.0 / dazzle_time) if target > exposure else (1.0 / decay_time)
+			var prev := exposure
+			exposure = move_toward(exposure, target, rate * delta)
+			if exposure != prev:
+				exposure_changed.emit(exposure)
+			if exposure >= 1.0:
+				state = State.DAZZLED
+				_timer = dazzle_duration
+				dazzled.emit()
+		State.DAZZLED:
+			_timer -= delta
+			if _timer <= 0.0:
+				state = State.IMMUNE
+				_timer = immune_after
+				exposure = 0.0
+				exposure_changed.emit(0.0)
+				recovered.emit()
+		State.IMMUNE:
+			_timer -= delta
+			if _timer <= 0.0:
+				state = State.NORMAL
+````
+
+## File: monsters/light_reaction.gd.uid
+````
+uid://bixs38nuvfboy
+````
+
+## File: monsters/stalker_v0.gd
+````
+class_name StalkerV0
+extends CharacterBody2D
+
+enum State {
+	LURK,
+	STALK,
+	ATTACK,
+	DAZZLED,
+	RETREAT,
+}
+
+signal state_changed(state_name: String)
+
+@export_group("Màu test trực quan")
+@export var base_color: Color = Color(0.0, 1.0, 1.0)
+@export var lit_color: Color = Color(1.0, 0.0, 0.0)
+@export var dazzled_color: Color = Color(1.0, 0.65, 0.0)
+
+@export_group("Di chuyển & Mép sàn")
+@export var gravity: float = 980.0
+@export var lurk_speed: float = 45.0
+@export var stalk_speed: float = 80.0
+@export var attack_speed: float = 210.0
+@export var attack_duration: float = 0.75
+@export var retreat_speed: float = 135.0
+@export var retreat_duration: float = 1.4
+@export var edge_offset_x: float = 16.0
+@export var allow_debug_hotkeys: bool = true
+
+@onready var sprite: Sprite2D = $Sprite2D
+@onready var light_reaction: LightReaction = $LightReaction
+@onready var edge_check: RayCast2D = get_node_or_null("EdgeCheck")
+
+var state: State = State.LURK
+var facing: int = -1  # -1 trái, 1 phải
+
+var _player: Node2D
+var _retreat_timer: float = 0.0
+var _attack_timer: float = 0.0
+
+
+func _ready() -> void:
+	add_to_group("monsters")
+	_player = _find_player()
+	_apply_facing(facing)
+
+	if sprite != null:
+		sprite.modulate = base_color
+
+	if light_reaction != null:
+		light_reaction.exposure_changed.connect(_on_exposure_changed)
+		light_reaction.dazzled.connect(_on_dazzled)
+		light_reaction.recovered.connect(_on_recovered)
+
+	state_changed.emit.call_deferred(get_state_name())
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not allow_debug_hotkeys:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_1:
+				change_state(State.LURK)
+			KEY_2:
+				change_state(State.STALK)
+			KEY_3:
+				change_state(State.ATTACK)
+			KEY_4:
+				change_state(State.DAZZLED)
+			KEY_5:
+				change_state(State.RETREAT)
+
+
+func _physics_process(delta: float) -> void:
+	if _player == null or not is_instance_valid(_player):
+		_player = _find_player()
+
+	if not is_on_floor():
+		velocity.y += gravity * delta
+	elif velocity.y > 0.0:
+		velocity.y = 0.0
+
+	match state:
+		State.LURK:
+			_process_lurk()
+		State.STALK:
+			_process_stalk()
+		State.ATTACK:
+			_process_attack(delta)
+		State.DAZZLED:
+			velocity.x = move_toward(velocity.x, 0.0, 600.0 * delta)
+		State.RETREAT:
+			_process_retreat(delta)
+
+	move_and_slide()
+
+
+# Được Flashlight gọi qua monster.set_lit(lit)
+func set_lit(lit: bool) -> void:
+	if light_reaction != null:
+		light_reaction.set_lit(lit)
+
+
+func change_state(next_state: State) -> void:
+	if state == next_state:
+		return
+	state = next_state
+
+	if light_reaction != null:
+		light_reaction.enabled = (state != State.ATTACK)
+
+	if state == State.ATTACK:
+		_attack_timer = attack_duration
+		_face_player()
+	elif state == State.RETREAT:
+		_retreat_timer = retreat_duration
+		_face_away_from_player()
+	elif state in [State.LURK, State.STALK]:
+		_face_player()
+
+	if sprite != null:
+		if state == State.DAZZLED:
+			sprite.modulate = dazzled_color
+			print("DAZZLED color set: ", sprite.modulate)
+		else:
+			var exp_val: float = light_reaction.exposure if light_reaction != null else 0.0
+			sprite.modulate = base_color.lerp(lit_color, clampf(exp_val, 0.0, 1.0))
+
+	state_changed.emit(get_state_name())
+
+
+func _on_dazzled() -> void:
+	change_state(State.DAZZLED)
+
+
+func get_state_name() -> String:
+	match state:
+		State.LURK:
+			return "LURK"
+		State.STALK:
+			return "STALK"
+		State.ATTACK:
+			return "ATTACK"
+		State.DAZZLED:
+			return "DAZZLED"
+		State.RETREAT:
+			return "RETREAT"
+		_:
+			return "UNKNOWN"
+
+
+func _process_lurk() -> void:
+	_face_player()
+	if not _can_step_forward():
+		velocity.x = 0.0
+		return
+	velocity.x = facing * lurk_speed
+
+
+func _process_stalk() -> void:
+	_face_player()
+	if not _can_step_forward():
+		velocity.x = 0.0
+		return
+	velocity.x = facing * stalk_speed
+
+
+func _process_attack(delta: float) -> void:
+	_attack_timer -= delta
+	if not _can_step_forward() or _attack_timer <= 0.0:
+		velocity.x = 0.0
+		change_state(State.RETREAT)
+		return
+	velocity.x = facing * attack_speed
+
+
+func _process_retreat(delta: float) -> void:
+	_retreat_timer -= delta
+	if _can_step_forward():
+		velocity.x = facing * retreat_speed
+	else:
+		velocity.x = 0.0
+
+	if _retreat_timer <= 0.0:
+		change_state(State.LURK)
+
+
+func _can_step_forward() -> bool:
+	if not is_on_floor():
+		return false
+	if edge_check == null:
+		return true
+	return edge_check.is_colliding()
+
+
+func _face_player() -> void:
+	if _player == null:
+		return
+	var dx: float = _player.global_position.x - global_position.x
+	if absf(dx) > 4.0:
+		_apply_facing(1 if dx > 0.0 else -1)
+
+
+func _face_away_from_player() -> void:
+	if _player == null:
+		_apply_facing(-facing)
+		return
+	var dx: float = _player.global_position.x - global_position.x
+	if absf(dx) > 4.0:
+		_apply_facing(-1 if dx > 0.0 else 1)
+	else:
+		_apply_facing(-facing)
+
+
+func _apply_facing(dir: int) -> void:
+	facing = 1 if dir >= 0 else -1
+	if sprite != null:
+		sprite.flip_h = (facing < 0)
+	if edge_check != null:
+		edge_check.position.x = absf(edge_offset_x) * facing
+
+
+func _on_exposure_changed(ratio: float) -> void:
+	if state == State.DAZZLED or sprite == null:
+		return
+	sprite.modulate = base_color.lerp(lit_color, clampf(ratio, 0.0, 1.0))
+
+
+func _on_recovered() -> void:
+	if sprite != null:
+		sprite.modulate = base_color
+	change_state(State.RETREAT)
+
+
+func _find_player() -> Node2D:
+	var nodes: Array[Node] = get_tree().get_nodes_in_group("players")
+	for node in nodes:
+		if node is Node2D and is_instance_valid(node):
+			return node as Node2D
+	return null
+````
+
+## File: monsters/stalker_v0.gd.uid
+````
+uid://cwuwugc1gpcnp
+````
+
+## File: monsters/stalker.tscn
+````
+[gd_scene format=3 uid="uid://bmloutsgwvhem"]
+
+[ext_resource type="Script" uid="uid://bixs38nuvfboy" path="res://monsters/light_reaction.gd" id="1_8kge8"]
+[ext_resource type="Script" uid="uid://cwuwugc1gpcnp" path="res://monsters/stalker_v0.gd" id="1_cnc3n"]
+
+[sub_resource type="PlaceholderTexture2D" id="PlaceholderTexture2D_1vivr"]
+size = Vector2(30, 30)
+
+[sub_resource type="CapsuleShape2D" id="CapsuleShape2D_1vivr"]
+radius = 16.0
+height = 32.0
+
+[node name="Stalker" type="CharacterBody2D" unique_id=739252174]
+collision_layer = 4
+script = ExtResource("1_cnc3n")
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=849084645]
+texture = SubResource("PlaceholderTexture2D_1vivr")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=965678025]
+shape = SubResource("CapsuleShape2D_1vivr")
+
+[node name="LightTarget" type="Marker2D" parent="." unique_id=977592966]
+
+[node name="EdgeCheck" type="RayCast2D" parent="." unique_id=1927600979]
+position = Vector2(12, 0)
+target_position = Vector2(0, 24)
+collision_mask = 5
+
+[node name="LightReaction" type="Node" parent="." unique_id=460887896]
+script = ExtResource("1_8kge8")
 ````
 
 ## File: monsters/test_monster.tscn
@@ -4325,6 +4663,7 @@ position = Vector2(946, 286)
 [gd_scene format=3 uid="uid://djgmjfk10auwf"]
 
 [ext_resource type="Script" uid="uid://c4qufcd4kvb2k" path="res://test_monster.gd" id="1_htkhs"]
+[ext_resource type="Script" uid="uid://bixs38nuvfboy" path="res://monsters/light_reaction.gd" id="2_cxurq"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_1vivr"]
 size = Vector2(24, 24)
@@ -4340,8 +4679,8 @@ height = 24
 fill_to = Vector2(0, 0.019097222)
 
 [node name="TestMonster" type="StaticBody2D" unique_id=843288793]
-collision_layer = 4
-collision_mask = 0
+collision_layer = 5
+collision_mask = 5
 script = ExtResource("1_htkhs")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1867148294]
@@ -4349,6 +4688,72 @@ shape = SubResource("RectangleShape2D_1vivr")
 
 [node name="Sprite2D" type="Sprite2D" parent="." unique_id=839644075]
 texture = SubResource("GradientTexture2D_1vivr")
+
+[node name="LightReaction" type="Node" parent="." unique_id=472425451]
+script = ExtResource("2_cxurq")
+````
+
+## File: monsters/threat_config.gd
+````
+class_name ThreatConfig
+extends Resource
+
+@export_group("Tăng threat (điểm / giây)")
+@export var dark_gain: float = 8.0
+@export var light_off_gain: float = 10.0
+@export var low_battery_gain: float = 5.0
+@export var idle_gain: float = 4.0
+@export var monster_near_gain: float = 18.0
+@export var monster_detect_radius: float = 260.0
+@export var idle_speed_threshold: float = 8.0
+
+@export_group("Giảm threat (điểm / giây)")
+@export var lit_area_decay: float = 14.0
+@export var near_ally_decay: float = 6.0
+@export var ally_radius: float = 180.0
+@export var passive_decay: float = 3.0
+
+@export_group("Đột biến (cộng thẳng)")
+@export var damage_spike: float = 25.0
+@export var graze_spike: float = 15.0
+
+@export_group("Intensity (làm mượt)")
+@export var intensity_rise_speed: float = 1.2
+@export var intensity_fall_speed: float = 0.6
+````
+
+## File: monsters/threat_config.gd.uid
+````
+uid://cdoc2vftgxh6t
+````
+
+## File: player/ambient_light.gd
+````
+extends PointLight2D
+# Ánh sáng môi trường hình elip quanh người chơi, luôn bật.
+
+@export var radius_x: float = 180.0
+@export var radius_y: float = 130.0
+
+
+func _ready() -> void:
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 1.0])
+	gradient.colors = PackedColorArray([Color.WHITE, Color.BLACK])
+
+	var tex := GradientTexture2D.new()
+	tex.gradient = gradient
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = int(radius_x * 2.0)
+	tex.height = int(radius_y * 2.0)
+	texture = tex
+````
+
+## File: player/ambient_light.gd.uid
+````
+uid://b1io6bjiygokk
 ````
 
 ## File: player/flashlight.tscn
@@ -4424,41 +4829,149 @@ func _handle_horizontal_move(delta: float) -> void:
 uid://dn2rweh0klpmx
 ````
 
-## File: player/player.tscn
+## File: player/threat_system.gd
 ````
-[gd_scene format=3 uid="uid://wmgt0mrl13cl"]
+class_name ThreatSystem
+extends Node
 
-[ext_resource type="Script" uid="uid://dn2rweh0klpmx" path="res://player/player.gd" id="1_oul6g"]
-[ext_resource type="PackedScene" uid="uid://durxrld4g2tqi" path="res://player/flashlight.tscn" id="2_rkbax"]
-[ext_resource type="Script" uid="uid://bnvgpxe0yos56" path="res://flashlight.gd" id="3_g1dw6"]
+signal threat_changed(value: float, max_value: float)
+signal intensity_changed(value: float, max_value: float)
 
-[sub_resource type="RectangleShape2D" id="RectangleShape2D_1vivr"]
-size = Vector2(12, 30)
+const MAX_THREAT: float = 100.0
 
-[sub_resource type="PlaceholderTexture2D" id="PlaceholderTexture2D_8vrlf"]
-size = Vector2(16, 32)
+@export var config: ThreatConfig
+@export var flashlight_path: NodePath = NodePath("../Flashlight")
+@export var los_mask: int = 32  # layer 6 Light Block
 
-[node name="Player" type="CharacterBody2D" unique_id=65805963]
-position = Vector2(-1, 0)
-collision_layer = 2
-script = ExtResource("1_oul6g")
+var threat: float = 0.0
+var intensity: float = 0.0
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=357122467]
-shape = SubResource("RectangleShape2D_1vivr")
+var _player: Node
+var _flashlight: Node
 
-[node name="Visuals" type="Node2D" parent="." unique_id=1021790011]
 
-[node name="Sprite2D" type="Sprite2D" parent="Visuals" unique_id=638206537]
-texture = SubResource("PlaceholderTexture2D_8vrlf")
+func _ready() -> void:
+	if config == null:
+		config = ThreatConfig.new()
+	_player = get_parent() as Node
+	if _player != null and not _player.is_in_group("players"):
+		_player.add_to_group("players")
+	if not flashlight_path.is_empty():
+		_flashlight = get_node_or_null(flashlight_path)
+	elif _player != null:
+		_flashlight = _player.get_node_or_null("Flashlight")
 
-[node name="Camera2D" type="Camera2D" parent="." unique_id=1487583702]
-process_callback = 0
-position_smoothing_enabled = true
-position_smoothing_speed = 6.0
+	threat_changed.emit(threat, MAX_THREAT)
+	intensity_changed.emit(intensity, MAX_THREAT)
 
-[node name="Flashlight" parent="." unique_id=522694762 instance=ExtResource("2_rkbax")]
-position = Vector2(4, -6)
-script = ExtResource("3_g1dw6")
+
+func _physics_process(delta: float) -> void:
+	if _player == null:
+		return
+
+	var delta_threat := _calc_threat_rate() * delta
+	var next_threat := clampf(threat + delta_threat, 0.0, MAX_THREAT)
+	if not is_equal_approx(next_threat, threat):
+		threat = next_threat
+		threat_changed.emit(threat, MAX_THREAT)
+
+	var target_intensity := _get_team_max_threat()
+	var smooth_speed := config.intensity_rise_speed if target_intensity > intensity else config.intensity_fall_speed
+	var next_intensity := move_toward(intensity, target_intensity, smooth_speed * MAX_THREAT * delta * 0.1)
+	if not is_equal_approx(next_intensity, intensity):
+		intensity = next_intensity
+		intensity_changed.emit(intensity, MAX_THREAT)
+
+
+func add_spike(amount: float) -> void:
+	threat = clampf(threat + amount, 0.0, MAX_THREAT)
+	threat_changed.emit(threat, MAX_THREAT)
+
+
+func _calc_threat_rate() -> float:
+	var rate := -config.passive_decay
+
+	var light_on := false
+	var low_battery := false
+	if _flashlight != null:
+		if "is_on" in _flashlight:
+			light_on = bool(_flashlight.is_on)
+		if "battery" in _flashlight and "max_battery" in _flashlight and float(_flashlight.max_battery) > 0.0:
+			low_battery = (float(_flashlight.battery) / float(_flashlight.max_battery)) <= 0.2
+
+	if light_on:
+		rate -= config.lit_area_decay
+	else:
+		rate += config.light_off_gain
+		rate += config.dark_gain
+
+	if low_battery:
+		rate += config.low_battery_gain
+
+	if _is_player_idle():
+		rate += config.idle_gain
+
+	if _has_visible_monster_nearby():
+		rate += config.monster_near_gain
+
+	if _has_ally_nearby():
+		rate -= config.near_ally_decay
+
+	return rate
+
+
+func _is_player_idle() -> bool:
+	if _player is CharacterBody2D:
+		return (_player as CharacterBody2D).velocity.length() <= config.idle_speed_threshold
+	return false
+
+
+func _has_visible_monster_nearby() -> bool:
+	if _player == null:
+		return false
+	var world: World2D = _player.get_world_2d()
+	if world == null:
+		return false
+	var space: PhysicsDirectSpaceState2D = world.direct_space_state
+	for node in get_tree().get_nodes_in_group("monsters"):
+		var m := node as Node2D
+		if m == null or not is_instance_valid(m):
+			continue
+		var dist: float = _player.global_position.distance_to(m.global_position)
+		if dist > config.monster_detect_radius:
+			continue
+		var query := PhysicsRayQueryParameters2D.create(m.global_position, _player.global_position, los_mask)
+		var hit: Dictionary = space.intersect_ray(query)
+		if hit.is_empty():
+			return true
+	return false
+
+
+func _has_ally_nearby() -> bool:
+	for node in get_tree().get_nodes_in_group("players"):
+		var ally := node as Node2D
+		if ally == null or ally == _player or not is_instance_valid(ally):
+			continue
+		if _player.global_position.distance_to(ally.global_position) <= config.ally_radius:
+			return true
+	return false
+
+
+func _get_team_max_threat() -> float:
+	var max_val := threat
+	for node in get_tree().get_nodes_in_group("players"):
+		var p := node as Node2D
+		if p == null or not is_instance_valid(p):
+			continue
+		var ts := p.get_node_or_null("ThreatSystem") as ThreatSystem
+		if ts != null:
+			max_val = maxf(max_val, ts.threat)
+	return max_val
+````
+
+## File: player/threat_system.gd.uid
+````
+uid://df2t5uxp3ge0y
 ````
 
 ## File: project.godot
@@ -4573,6 +5086,7 @@ textures/canvas_textures/default_texture_filter=0
 rendering_device/driver.windows="d3d12"
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)
 2d/snap/snap_2d_transforms_to_pixel=true
 ````
 
@@ -4582,20 +5096,541 @@ extends StaticBody2D
 
 @export var base_color: Color = Color(0.0, 1.0, 1.0)
 @export var lit_color: Color = Color(1.0, 0.0, 0.0)
+@export var dazzled_color: Color = Color(1.0, 0.65, 0.0)
 
 @onready var sprite: Sprite2D = $Sprite2D
+@onready var light_reaction: LightReaction = $LightReaction
 
 
 func _ready() -> void:
 	add_to_group("monsters")
 	sprite.modulate = base_color
 
+	if light_reaction != null:
+		light_reaction.exposure_changed.connect(_on_exposure_changed)
+		light_reaction.dazzled.connect(_on_dazzled)
+		light_reaction.recovered.connect(_on_recovered)
+
 
 func set_lit(value: bool) -> void:
-	sprite.modulate = lit_color if value else base_color
+	if light_reaction != null:
+		light_reaction.set_lit(value)
+	else:
+		# Fallback nếu chưa gắn LightReaction
+		sprite.modulate = lit_color if value else base_color
+
+
+func _on_exposure_changed(ratio: float) -> void:
+	if light_reaction != null and light_reaction.state == LightReaction.State.DAZZLED:
+		return
+	# Đỏ dần theo mức exposure (0..1) từ base_color sang lit_color
+	sprite.modulate = base_color.lerp(lit_color, clampf(ratio, 0.0, 1.0))
+
+
+func _on_dazzled() -> void:
+	sprite.modulate = dazzled_color
+
+
+func _on_recovered() -> void:
+	sprite.modulate = base_color
 ````
 
 ## File: test_monster.gd.uid
 ````
 uid://c4qufcd4kvb2k
+````
+
+## File: ui/debug_hud.tscn
+````
+[gd_scene format=3 uid="uid://bo1yp7q5eunak"]
+
+[ext_resource type="Script" uid="uid://3m13c3ld35ba" path="res://debug_hud.gd" id="1_6xdpc"]
+
+[node name="Debug Overlay" type="CanvasLayer" unique_id=1652832491]
+layer = 10
+script = ExtResource("1_6xdpc")
+
+[node name="PanelContainer" type="PanelContainer" parent="." unique_id=805686966]
+offset_right = 40.0
+offset_bottom = 40.0
+
+[node name="VBoxContainer" type="VBoxContainer" parent="PanelContainer" unique_id=1667817406]
+layout_mode = 2
+
+[node name="ThreatLabel" type="Label" parent="PanelContainer/VBoxContainer" unique_id=1913833214]
+layout_mode = 2
+
+[node name="ThreatBar" type="ProgressBar" parent="PanelContainer/VBoxContainer" unique_id=1002850928]
+layout_mode = 2
+
+[node name="IntensityLabel" type="Label" parent="PanelContainer/VBoxContainer" unique_id=1091995226]
+layout_mode = 2
+
+[node name="IntensityBar" type="ProgressBar" parent="PanelContainer/VBoxContainer" unique_id=614503545]
+layout_mode = 2
+
+[node name="StalkerStateLabel" type="Label" parent="PanelContainer/VBoxContainer" unique_id=1039767070]
+layout_mode = 2
+````
+
+## File: flashlight.gd
+````
+class_name Flashlight
+extends Node2D
+
+signal battery_changed(ratio: float)
+signal toggled(is_on: bool)
+signal monster_lit(monster: Node2D)
+signal monster_unlit(monster: Node2D)
+
+@export_group("Pin")
+@export var max_battery: float = 20.0
+@export var drain_per_second: float = 0.4
+@export var lit_drain_multiplier: float = 2.2
+@export var flicker_threshold: float = 0.2
+
+@export_group("Chùm sáng")
+## Chiều dài chùm (pixel thế giới). Ảnh mẫu: chùm dài ~2/3 chiều rộng màn hình.
+@export var cone_range: float = 320.0
+## Nửa bề rộng lớn nhất, tính theo tỉ lệ cone_range (ảnh mẫu ~0.24).
+@export_range(0.05, 0.5) var max_half_width: float = 0.24
+## 1 = nón thẳng. 2 = phình nhanh rồi dẹt dần (giống ảnh mẫu).
+@export_range(1.0, 4.0) var body_curve: float = 2.0
+## Vị trí (0..1 dọc chùm) bắt đầu bo tròn đầu chùm.
+@export_range(0.3, 0.95) var cap_start: float = 0.7
+## Bề dày lớp ngoài (halo), tính bằng pixel thế giới từ mép chùm vào trong.
+@export var halo_px: float = 12.0
+## Độ sáng lớp ngoài so với lớp trong (ảnh mẫu: lớp ngoài nhạt hơn, khoảng 0.5).
+@export_range(0.1, 0.9) var halo_brightness: float = 0.5
+## Độ phân giải texture ánh sáng. Thấp = khối to hơn (pixel art hơn).
+@export var light_resolution: int = 128
+@export var light_color: Color = Color(1.0, 0.92, 0.75)
+@export var hard_shadows: bool = true
+
+@export_group("Thân chùm (fill trong không khí)")
+@export var show_beam_body: bool = true
+@export var beam_body_color: Color = Color(1.0, 0.95, 0.8)
+## Độ đậm của lõi (lớp trong). Lớp ngoài = alpha này x halo_brightness.
+@export_range(0.0, 0.6) var beam_body_alpha: float = 0.18
+## Số điểm lấy mẫu dọc mỗi mép chùm (nhiều = mép tròn hơn, tốn raycast hơn).
+@export_range(8, 64) var beam_samples: int = 32
+## Bật 2 lớp như ảnh mẫu (halo ngoài nhạt + lõi trong sáng hơn). Tắt = fill phẳng một lớp.
+@export var beam_body_two_layers: bool = true
+
+@export_group("Điều khiển")
+@export var aim_with_mouse: bool = true
+## Chỉ layer 6 "light block" mới chặn đèn (trần, vật che, cửa...). World (1), player (2),
+## monster (3), interactable (4), item (5) KHÔNG chặn. Dùng chung cho cắt thân chùm và kiểm tra quái bị chiếu.
+@export_flags_2d_physics var los_mask: int = 32
+
+var battery: float
+var is_on: bool = false
+
+var _lit: Dictionary = {}
+var _flicker_time: float = 0.0
+var _base_energy: float
+var _beam_pts := PackedVector2Array()
+
+@onready var light: PointLight2D = $Light
+
+
+func _ready() -> void:
+	battery = max_battery
+	_base_energy = light.energy
+	light.enabled = false
+	light.color = light_color
+	# Bóng đổ cứng để tường/cột thật sự chặn chùm sáng (cần LightOccluder2D trên tường)
+	light.shadow_enabled = true
+	light.shadow_filter = Light2D.SHADOW_FILTER_NONE if hard_shadows else Light2D.SHADOW_FILTER_PCF5
+	_build_cone()
+	# Thân chùm: cộng sáng (additive) và không bị Light2D/CanvasModulate làm tối
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	material = mat
+	battery_changed.emit.call_deferred(1.0)
+
+
+func _physics_process(delta: float) -> void:
+	if is_multiplayer_authority():
+		_handle_input()
+		_aim()
+		_drain_battery(delta)
+	_update_flicker(delta)
+	_update_beam_shape()
+	_update_lit_monsters()
+
+
+func set_on(value: bool) -> void:
+	if value and battery <= 0.0:
+		value = false
+	if value == is_on:
+		return
+	is_on = value
+	light.enabled = is_on
+	if not is_on:
+		_beam_pts.clear()
+	queue_redraw()
+	toggled.emit(is_on)
+
+
+func recharge(amount: float) -> void:
+	battery = minf(battery + amount, max_battery)
+	battery_changed.emit(battery / max_battery)
+
+
+# Nửa bề rộng chùm (tỉ lệ cone_range) tại vị trí t (0..1) dọc trục chùm.
+# Dùng chung cho texture ánh sáng và kiểm tra quái bị chiếu -> luôn khớp nhau.
+func beam_half_width(t: float) -> float:
+	if t <= 0.0 or t >= 1.0:
+		return 0.0
+	var body := max_half_width * (1.0 - pow(1.0 - t, body_curve))
+	var cap := 1.0
+	if t > cap_start:
+		var s := (t - cap_start) / (1.0 - cap_start)
+		cap = sqrt(maxf(1.0 - s * s, 0.0))
+	return body * cap
+
+
+func _build_cone() -> void:
+	var res := light_resolution
+	var c := res / 2.0
+	var img := Image.create_empty(res, res, false, Image.FORMAT_RGBA8)
+	for y in res:
+		for x in res:
+			var t := (x + 0.5 - c) / c
+			var u := (y + 0.5 - c) / c
+			var v := 0.0
+			var w := beam_half_width(t)
+			if w > 0.0 and absf(u) < w:
+				# Khoảng cách tới mép (pixel thế giới): trong halo_px = lớp ngoài nhạt, còn lại = lõi sáng
+				var edge_dist := (w - absf(u)) * cone_range
+				v = halo_brightness if edge_dist < halo_px else 1.0
+			img.set_pixel(x, y, Color(v, v, v, 1.0))
+
+	light.texture = ImageTexture.create_from_image(img)
+	light.texture_scale = cone_range / c
+	# Giữ mép răng cưa kiểu pixel. Nếu mép vẫn mịn, đặt Project Settings >
+	# Rendering > Textures > Canvas Textures > Default Texture Filter = Nearest.
+	light.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+# Thân chùm nhìn thấy trong không khí: polygon theo hình giọt nước, bị tường cắt bằng raycast.
+# Light2D chỉ làm sáng bề mặt nên không khí giữa đèn và đích sẽ không thấy gì nếu thiếu phần này.
+func _update_beam_shape() -> void:
+	if not show_beam_body or not is_on:
+		return
+	var space := get_world_2d().direct_space_state
+	var upper := PackedVector2Array()
+	var lower := PackedVector2Array()
+	for i in range(1, beam_samples + 1):
+		var t := float(i) / beam_samples
+		var w := beam_half_width(t) * cone_range
+		upper.append(_clip_to_wall(space, Vector2(t * cone_range, -w)))
+		if i < beam_samples:
+			lower.append(_clip_to_wall(space, Vector2(t * cone_range, w)))
+	lower.reverse()
+	_beam_pts = PackedVector2Array([Vector2.ZERO])
+	_beam_pts.append_array(upper)
+	_beam_pts.append_array(lower)
+	queue_redraw()
+
+
+func _clip_to_wall(space: PhysicsDirectSpaceState2D, local_target: Vector2) -> Vector2:
+	var query := PhysicsRayQueryParameters2D.create(
+		global_position, to_global(local_target), los_mask)
+	var hit: Dictionary = space.intersect_ray(query)
+	if hit.is_empty():
+		return local_target
+	return to_local(hit["position"])
+
+
+# Hai lớp như ảnh mẫu: halo ngoài nhạt + lõi trong sáng hơn (thu vào đều halo_px), mép cứng, không gradient.
+func _draw() -> void:
+	if not is_on or not show_beam_body or _beam_pts.size() < 3:
+		return
+	var energy_scale := clampf(light.energy / maxf(_base_energy, 0.01), 0.0, 1.0)
+	if energy_scale <= 0.01:
+		return
+	var total := beam_body_alpha * energy_scale
+	var c := beam_body_color
+	# Cộng dồn (additive): ngoài = total*halo_brightness, lõi = ngoài + total*(1 - halo_brightness) = total
+	var outer_a := total * halo_brightness if beam_body_two_layers else total
+	_draw_layer(_beam_pts, Color(c.r, c.g, c.b, outer_a))
+	if beam_body_two_layers:
+		var inner_a := total * (1.0 - halo_brightness)
+		for item in Geometry2D.offset_polygon(_beam_pts, -halo_px, Geometry2D.JOIN_ROUND):
+			_draw_layer(item, Color(c.r, c.g, c.b, inner_a))
+
+
+func _draw_layer(poly: PackedVector2Array, col: Color) -> void:
+	# Tránh lỗi triangulation khi chùm bị tường ép sát (polygon suy biến)
+	if poly.size() < 3 or Geometry2D.triangulate_polygon(poly).is_empty():
+		return
+	draw_colored_polygon(poly, col)
+
+
+func _handle_input() -> void:
+	if Input.is_action_just_pressed("flashlight_toggle"):
+		set_on(not is_on)
+
+
+func _aim() -> void:
+	if aim_with_mouse:
+		global_rotation = (get_global_mouse_position() - global_position).angle()
+	else:
+		var player := get_parent() as Player
+		rotation = 0.0 if player == null or player.facing == 1 else PI
+
+
+func _drain_battery(delta: float) -> void:
+	if not is_on:
+		return
+	var mult: float = lit_drain_multiplier if not _lit.is_empty() else 1.0
+	battery = maxf(battery - drain_per_second * mult * delta, 0.0)
+	battery_changed.emit(battery / max_battery)
+	if battery <= 0.0:
+		set_on(false)
+
+
+func _update_flicker(delta: float) -> void:
+	if not is_on:
+		light.energy = 0.0
+		return
+	if battery / max_battery < flicker_threshold:
+		_flicker_time -= delta
+		if _flicker_time <= 0.0:
+			_flicker_time = randf_range(0.03, 0.16)
+			if randf() < 0.22:
+				light.energy = 0.0
+			else:
+				light.energy = _base_energy * randf_range(0.25, 1.0)
+	else:
+		light.energy = _base_energy
+
+
+# Điểm dùng để kiểm tra chiếu sáng, ưu tiên: Marker2D "LightTarget" -> tâm CollisionShape2D -> gốc quái.
+# Phải là giữa thân, không phải chân: sàn chặn đèn nên tia tới chân quái sẽ trúng sàn và quái không bao giờ bị chiếu.
+func _target_point(m: Node2D) -> Vector2:
+	var marker := m.get_node_or_null("LightTarget") as Node2D
+	if marker != null:
+		return marker.global_position
+	for child in m.get_children():
+		if child is CollisionShape2D:
+			return (child as CollisionShape2D).global_position
+	return m.global_position
+
+
+func _is_in_beam(point: Vector2) -> bool:
+	var local := to_local(point)
+	var t := local.x / cone_range
+	if t <= 0.0 or t >= 1.0:
+		return false
+	return absf(local.y) <= beam_half_width(t) * cone_range
+
+
+# Quái bị chiếu = nằm trong hình chùm (cùng hình với texture) + không bị tường chắn
+func _update_lit_monsters() -> void:
+	var now: Dictionary = {}
+	if is_on and light.energy > _base_energy * 0.3:
+		var space := get_world_2d().direct_space_state
+		for node in get_tree().get_nodes_in_group("monsters"):
+			var m := node as Node2D
+			if m == null:
+				continue
+			var p := _target_point(m)
+			if not _is_in_beam(p):
+				continue
+			var query := PhysicsRayQueryParameters2D.create(global_position, p, los_mask)
+			var hit: Dictionary = space.intersect_ray(query)
+			# Ray trúng chính quái = quái là đích, không phải vật chắn -> được chiếu sáng
+			if hit.is_empty() or hit["collider"] == m:
+				now[m.get_instance_id()] = m
+
+	for id in now:
+		if not _lit.has(id):
+			_notify(now[id], true)
+	for id in _lit:
+		if not now.has(id) and is_instance_valid(_lit[id]):
+			_notify(_lit[id], false)
+	_lit = now
+
+
+func _notify(monster: Node2D, lit: bool) -> void:
+	if lit:
+		monster_lit.emit(monster)
+	else:
+		monster_unlit.emit(monster)
+	if monster.has_method("set_lit"):
+		monster.set_lit(lit)
+````
+
+## File: levels/factory/test_level.tscn
+````
+[gd_scene format=3 uid="uid://b3n18hq1gxyay"]
+
+[ext_resource type="PackedScene" uid="uid://wmgt0mrl13cl" path="res://player/player.tscn" id="1_oismg"]
+[ext_resource type="Script" uid="uid://buvqhvot56b54" path="res://auto_occluder.gd" id="2_0btsk"]
+[ext_resource type="PackedScene" uid="uid://djgmjfk10auwf" path="res://monsters/test_monster.tscn" id="2_dspah"]
+[ext_resource type="PackedScene" uid="uid://bo1yp7q5eunak" path="res://ui/debug_hud.tscn" id="4_0btsk"]
+[ext_resource type="PackedScene" uid="uid://bmloutsgwvhem" path="res://monsters/stalker.tscn" id="5_3gsvw"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_8vrlf"]
+size = Vector2(1280, 32)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_oismg"]
+size = Vector2(96, 16)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_0btsk"]
+size = Vector2(120, 25)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_3gsvw"]
+size = Vector2(120, 25)
+
+[node name="Level" type="Node2D" unique_id=138857823]
+
+[node name="Player" parent="." unique_id=65805963 instance=ExtResource("1_oismg")]
+position = Vector2(100, 250)
+
+[node name="Floor" type="StaticBody2D" parent="." unique_id=1013315882]
+position = Vector2(320, 316)
+collision_layer = 33
+collision_mask = 0
+script = ExtResource("2_0btsk")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Floor" unique_id=521294899]
+shape = SubResource("RectangleShape2D_8vrlf")
+
+[node name="ColorRect" type="ColorRect" parent="Floor" unique_id=46743924]
+offset_left = -640.0
+offset_top = -16.0
+offset_right = 640.0
+offset_bottom = 16.0
+color = Color(0.788015, 0.31983626, 0.75488293, 1)
+
+[node name="PlatformA" type="StaticBody2D" parent="." unique_id=355361057]
+position = Vector2(203, 275)
+collision_mask = 0
+script = ExtResource("2_0btsk")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PlatformA" unique_id=333987241]
+shape = SubResource("RectangleShape2D_oismg")
+
+[node name="ColorRect" type="ColorRect" parent="PlatformA" unique_id=665070418]
+offset_left = -48.0
+offset_top = -7.0
+offset_right = 48.0
+offset_bottom = 9.0
+color = Color(0.38219717, 0.60730124, 0.32466212, 1)
+metadata/_edit_use_anchors_ = true
+
+[node name="WallA" type="StaticBody2D" parent="PlatformA" unique_id=645646021]
+position = Vector2(-510, -35)
+rotation = 1.5707964
+collision_mask = 0
+script = ExtResource("2_0btsk")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PlatformA/WallA" unique_id=1459537076]
+shape = SubResource("RectangleShape2D_0btsk")
+
+[node name="ColorRect" type="ColorRect" parent="PlatformA/WallA" unique_id=24446821]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -58.58
+offset_top = -12.064209
+offset_right = 59.03157
+offset_bottom = 11.61261
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.38219717, 0.60730124, 0.32466212, 1)
+metadata/_edit_use_anchors_ = true
+
+[node name="WallB" type="StaticBody2D" parent="PlatformA" unique_id=2079758691]
+position = Vector2(718, -34)
+rotation = 1.5707964
+collision_mask = 0
+script = ExtResource("2_0btsk")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PlatformA/WallB" unique_id=436748334]
+shape = SubResource("RectangleShape2D_3gsvw")
+
+[node name="ColorRect" type="ColorRect" parent="PlatformA/WallB" unique_id=1365592893]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -59.0
+offset_top = -13.0
+offset_right = 58.611572
+offset_bottom = 10.676819
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.38219717, 0.60730124, 0.32466212, 1)
+metadata/_edit_use_anchors_ = true
+
+[node name="CanvasModulate" type="CanvasModulate" parent="." unique_id=2005463738]
+color = Color(0.05882353, 0.07058824, 0.101960786, 1)
+
+[node name="TestMonster" parent="." unique_id=843288793 instance=ExtResource("2_dspah")]
+position = Vector2(175, 253)
+
+[node name="TestMonster2" parent="." unique_id=969970693 instance=ExtResource("2_dspah")]
+position = Vector2(946, 286)
+
+[node name="Debug Overlay" parent="." unique_id=1652832491 instance=ExtResource("4_0btsk")]
+
+[node name="Stalker" parent="." unique_id=739252174 instance=ExtResource("5_3gsvw")]
+position = Vector2(328, 226)
+````
+
+## File: player/player.tscn
+````
+[gd_scene format=3 uid="uid://wmgt0mrl13cl"]
+
+[ext_resource type="Script" uid="uid://dn2rweh0klpmx" path="res://player/player.gd" id="1_oul6g"]
+[ext_resource type="PackedScene" uid="uid://durxrld4g2tqi" path="res://player/flashlight.tscn" id="2_rkbax"]
+[ext_resource type="Script" uid="uid://bnvgpxe0yos56" path="res://flashlight.gd" id="3_g1dw6"]
+[ext_resource type="Script" uid="uid://b1io6bjiygokk" path="res://player/ambient_light.gd" id="4_yw30f"]
+[ext_resource type="Script" uid="uid://df2t5uxp3ge0y" path="res://player/threat_system.gd" id="5_qjkh3"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_1vivr"]
+size = Vector2(12, 30)
+
+[sub_resource type="PlaceholderTexture2D" id="PlaceholderTexture2D_8vrlf"]
+size = Vector2(16, 32)
+
+[node name="Player" type="CharacterBody2D" unique_id=65805963]
+position = Vector2(-1, 0)
+collision_layer = 2
+script = ExtResource("1_oul6g")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=357122467]
+shape = SubResource("RectangleShape2D_1vivr")
+
+[node name="Visuals" type="Node2D" parent="." unique_id=1021790011]
+
+[node name="Sprite2D" type="Sprite2D" parent="Visuals" unique_id=638206537]
+texture = SubResource("PlaceholderTexture2D_8vrlf")
+
+[node name="Camera2D" type="Camera2D" parent="." unique_id=1487583702]
+process_callback = 0
+position_smoothing_enabled = true
+position_smoothing_speed = 6.0
+
+[node name="Flashlight" parent="." unique_id=522694762 instance=ExtResource("2_rkbax")]
+position = Vector2(4, -6)
+script = ExtResource("3_g1dw6")
+
+[node name="AmbientLight" type="PointLight2D" parent="." unique_id=1795769079]
+texture_filter = 2
+color = Color(0.56078434, 0.6431373, 0.78431374, 1)
+shadow_enabled = true
+script = ExtResource("4_yw30f")
+
+[node name="ThreatSystem" type="Node" parent="." unique_id=1895889504]
+script = ExtResource("5_qjkh3")
 ````

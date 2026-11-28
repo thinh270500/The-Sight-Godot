@@ -7,7 +7,7 @@ signal monster_lit(monster: Node2D)
 signal monster_unlit(monster: Node2D)
 
 @export_group("Pin")
-@export var max_battery: float = 20.0
+@export var max_battery: float = 100.0
 @export var drain_per_second: float = 0.4
 @export var lit_drain_multiplier: float = 2.2
 @export var flicker_threshold: float = 0.2
