@@ -1,0 +1,7 @@
+[gd_resource type="Resource" script_class="ThreatConfig" format=3 uid="uid://bjs2a0717f42l"]
+
+[ext_resource type="Script" uid="uid://cdoc2vftgxh6t" path="res://monsters/threat_config.gd" id="1_sqocd"]
+
+[resource]
+script = ExtResource("1_sqocd")
+metadata/_custom_type_script = "uid://cdoc2vftgxh6t"

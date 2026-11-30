@@ -48,6 +48,7 @@ signal monster_unlit(monster: Node2D)
 
 var battery: float
 var is_on: bool = false
+var locked: bool = false
 
 var _lit: Dictionary = {}
 var _flicker_time: float = 0.0
@@ -85,7 +86,7 @@ func _physics_process(delta: float) -> void:
 
 
 func set_on(value: bool) -> void:
-	if value and battery <= 0.0:
+	if value and (battery <= 0.0 or locked):
 		value = false
 	if value == is_on:
 		return
@@ -194,6 +195,8 @@ func _draw_layer(poly: PackedVector2Array, col: Color) -> void:
 
 
 func _handle_input() -> void:
+	if locked:
+		return
 	if Input.is_action_just_pressed("flashlight_toggle"):
 		set_on(not is_on)
 

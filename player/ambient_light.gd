@@ -1,8 +1,8 @@
 extends PointLight2D
 # Ánh sáng môi trường hình elip quanh người chơi, luôn bật.
 
-@export var radius_x: float = 180.0
-@export var radius_y: float = 130.0
+@export var radius_x: float = 120.0
+@export var radius_y: float = 100.0
 
 
 func _ready() -> void:

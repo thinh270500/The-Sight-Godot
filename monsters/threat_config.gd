@@ -2,11 +2,11 @@ class_name ThreatConfig
 extends Resource
 
 @export_group("Tăng threat (điểm / giây)")
-@export var dark_gain: float = 4.0
-@export var light_off_gain: float = 5.0
+@export var dark_gain: float = 2.0
+@export var light_off_gain: float = 2.5
 @export var low_battery_gain: float = 5.0
-@export var idle_gain: float = 2.0
-@export var monster_near_gain: float = 15.0
+@export var idle_gain: float = 1.0
+@export var monster_near_gain: float = 8.0
 @export var monster_detect_radius: float = 260.0
 @export var idle_speed_threshold: float = 8.0
 

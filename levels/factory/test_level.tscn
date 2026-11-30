@@ -105,6 +105,7 @@ color = Color(0.38219717, 0.60730124, 0.32466212, 1)
 metadata/_edit_use_anchors_ = true
 
 [node name="CanvasModulate" type="CanvasModulate" parent="." unique_id=2005463738]
+visible = false
 color = Color(0.05882353, 0.07058824, 0.101960786, 1)
 
 [node name="TestMonster" parent="." unique_id=843288793 instance=ExtResource("2_dspah")]

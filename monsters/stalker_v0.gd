@@ -11,6 +11,7 @@ enum State {
 
 signal state_changed(state_name: String)
 signal attack_finished(hit: bool)
+signal driven_off
 
 @export_group("Màu test trực quan")
 @export var base_color: Color = Color(0.0, 1.0, 1.0)
@@ -21,8 +22,8 @@ signal attack_finished(hit: bool)
 @export var gravity: float = 980.0
 @export var lurk_speed: float = 45.0
 @export var stalk_speed: float = 80.0
-@export var attack_speed: float = 210.0
-@export var attack_duration: float = 0.75
+@export var attack_speed: float = 260.0
+@export var attack_duration: float = 0.9
 @export var retreat_speed: float = 135.0
 @export var retreat_duration: float = 1.4
 @export var edge_offset_x: float = 16.0
@@ -31,11 +32,12 @@ signal attack_finished(hit: bool)
 @export_group("AI & Tấn công (Tuần 3)")
 @export var lurk_min_dist: float = 220.0
 @export var lurk_max_dist: float = 350.0
-@export var attack_range: float = 200.0
+@export var attack_range: float = 145.0
 @export var graze_radius: float = 60.0
 @export var min_state_time: float = 3.0
 @export var unlit_required_time: float = 1.5
 @export var attack_cooldown: float = 8.0
+@export var stalk_stop_dist: float = 115.0
 
 @onready var sprite: Sprite2D = $Sprite2D
 @onready var light_reaction: LightReaction = $LightReaction
@@ -246,13 +248,41 @@ func _process_lurk() -> void:
 		else:
 			velocity.x = 0.0
 	elif dist < lurk_min_dist:
-		velocity.x = 0.0
+		if _can_step_backward():
+			velocity.x = -facing * (lurk_speed * 0.65)
+		else:
+			velocity.x = 0.0
 	else:
 		velocity.x = 0.0
 
 
+func _can_step_backward() -> bool:
+	if not is_on_floor():
+		return false
+	if edge_check == null:
+		return true
+	var space := get_world_2d().direct_space_state
+	var back_origin := Vector2(global_position.x - facing * absf(edge_offset_x), global_position.y)
+	var query := PhysicsRayQueryParameters2D.create(
+		back_origin,
+		back_origin + edge_check.target_position,
+		edge_check.collision_mask
+	)
+	return not space.intersect_ray(query).is_empty()
+
+
 func _process_stalk() -> void:
 	_face_player()
+	if _player == null or not is_instance_valid(_player):
+		velocity.x = 0.0
+		return
+
+	var stop_dist := 85.0 if (_director_is_peak() and _attack_cooldown_timer <= 0.0) else stalk_stop_dist
+	var dist := global_position.distance_to(_player.global_position)
+	if dist <= stop_dist:
+		velocity.x = 0.0
+		return
+
 	if not _can_step_forward():
 		velocity.x = 0.0
 		return
@@ -298,6 +328,8 @@ func _on_hit_box_body_entered(body: Node2D) -> void:
 	if body is Player:
 		_attack_hit = true
 		_apply_threat_spike(_get_damage_spike(), body)
+		if body.has_method("take_sanity_damage"):
+			body.call("take_sanity_damage", -1.0, "hit")
 		change_state(State.RETREAT)
 
 
@@ -397,8 +429,11 @@ func _on_exposure_changed(ratio: float) -> void:
 
 
 func _on_dazzled() -> void:
+	var was_peak := _director_is_peak() or state == State.ATTACK
 	_attack_cooldown_timer = maxf(_attack_cooldown_timer, attack_cooldown)
 	change_state(State.DAZZLED)
+	if was_peak:
+		driven_off.emit()
 
 
 func _on_recovered() -> void:

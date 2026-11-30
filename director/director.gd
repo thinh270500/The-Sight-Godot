@@ -22,6 +22,7 @@ signal phase_changed(phase_name: String)
 @export var max_peak_time: float = 20.0
 @export var cooldown_duration: float = 12.0
 @export var cooldown_threat_drop: float = 30.0
+@export var driven_off_threat_drop: float = 15.0
 
 var phase: Phase = Phase.RELAX
 
@@ -101,6 +102,18 @@ func _on_stalker_attack_finished(_hit: bool) -> void:
 		_set_phase(Phase.COOLDOWN)
 
 
+func _on_stalker_driven_off() -> void:
+	if phase == Phase.PEAK:
+		if driven_off_threat_drop > 0.0:
+			for node in get_tree().get_nodes_in_group("players"):
+				if node == null or not is_instance_valid(node):
+					continue
+				var ts := node.get_node_or_null("ThreatSystem") as ThreatSystem
+				if ts != null:
+					ts.add_spike(-driven_off_threat_drop)
+		_set_phase(Phase.COOLDOWN)
+
+
 func _hook_stalkers() -> void:
 	for node in get_tree().get_nodes_in_group("monsters"):
 		if node == null or not is_instance_valid(node):
@@ -108,9 +121,11 @@ func _hook_stalkers() -> void:
 		var id := node.get_instance_id()
 		if _connected_stalkers.has(id):
 			continue
-		if node.has_signal("attack_finished"):
+		if node.has_signal("attack_finished") and not node.attack_finished.is_connected(_on_stalker_attack_finished):
 			node.attack_finished.connect(_on_stalker_attack_finished)
-			_connected_stalkers[id] = true
+		if node.has_signal("driven_off") and not node.driven_off.is_connected(_on_stalker_driven_off):
+			node.driven_off.connect(_on_stalker_driven_off)
+		_connected_stalkers[id] = true
 
 
 func _get_current_intensity() -> float:
