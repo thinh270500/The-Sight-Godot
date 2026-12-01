@@ -38,7 +38,10 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	_phase_timer += delta
+	var pause_peak_timer := (phase == Phase.PEAK and _is_any_monster_grabbing())
+	if not pause_peak_timer:
+		_phase_timer += delta
+
 	_hook_stalkers()
 
 	var intensity := _get_current_intensity()
@@ -81,6 +84,17 @@ func get_phase_name() -> String:
 			return "COOLDOWN"
 		_:
 			return "UNKNOWN"
+
+
+func _is_any_monster_grabbing() -> bool:
+	for node in get_tree().get_nodes_in_group("monsters"):
+		if node == null or not is_instance_valid(node):
+			continue
+		if "state" in node and int(node.state) == StalkerV0.State.GRAB:
+			return true
+		if node.has_method("get_state_name") and str(node.call("get_state_name")) == "GRAB":
+			return true
+	return false
 
 
 func _set_phase(next_phase: Phase) -> void:

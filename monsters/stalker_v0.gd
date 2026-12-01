@@ -5,6 +5,7 @@ enum State {
 	LURK,
 	STALK,
 	ATTACK,
+	GRAB,
 	DAZZLED,
 	RETREAT,
 }
@@ -17,6 +18,7 @@ signal driven_off
 @export var base_color: Color = Color(0.0, 1.0, 1.0)
 @export var lit_color: Color = Color(1.0, 0.0, 0.0)
 @export var dazzled_color: Color = Color(1.0, 0.65, 0.0)
+@export var grab_color: Color = Color(0.85, 0.2, 0.95)
 
 @export_group("Di chuyển & Mép sàn")
 @export var gravity: float = 980.0
@@ -39,6 +41,17 @@ signal driven_off
 @export var attack_cooldown: float = 8.0
 @export var stalk_stop_dist: float = 115.0
 
+@export_group("Grab (Sâu Bobbit / Cửa Sập)")
+## Xác suất mỗi đòn tấn công tự động là grab (0 = không bao giờ, 1 = luôn luôn).
+@export_range(0.0, 1.0, 0.05) var grab_chance: float = 0.5
+## Nếu true: grab cũng trừ sanity "hit" ngay lúc trúng. Mặc định false: chỉ rút dần ở pha kéo.
+@export var grab_applies_hit_damage: bool = false
+@export var grab_on_hit: bool = false
+@export var grab_lock_duration: float = 2.0
+@export var grab_drag_speed: float = 45.0
+@export var grab_sanity_drain_per_sec: float = 8.0
+@export var grab_drag_max_duration: float = 10.0
+
 @onready var sprite: Sprite2D = $Sprite2D
 @onready var light_reaction: LightReaction = $LightReaction
 @onready var edge_check: RayCast2D = get_node_or_null("EdgeCheck")
@@ -56,6 +69,11 @@ var _unlit_clear_timer: float = 0.0
 var _attack_cooldown_timer: float = 0.0
 var _attack_hit: bool = false
 var _in_attack_session: bool = false
+
+var _grab_target: Player = null
+var _grab_timer: float = 0.0
+var _grab_drag_dir: float = -1.0
+var _grab_offset_x: float = 0.0  # lệch x cố định giữa player và quái lúc bắt
 
 
 func _ready() -> void:
@@ -90,6 +108,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_2:
 				change_state(State.STALK)
 			KEY_3:
+				grab_on_hit = false
 				change_state(State.ATTACK)
 			KEY_4:
 				if light_reaction != null:
@@ -97,7 +116,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					change_state(State.DAZZLED)
 			KEY_5:
+				grab_on_hit = false
 				change_state(State.RETREAT)
+			KEY_6:
+				_start_grab_lunge_debug()
 
 
 func _physics_process(delta: float) -> void:
@@ -128,6 +150,8 @@ func _physics_process(delta: float) -> void:
 			_process_stalk()
 		State.ATTACK:
 			_process_attack(delta)
+		State.GRAB:
+			_process_grab(delta)
 		State.DAZZLED:
 			velocity.x = move_toward(velocity.x, 0.0, 600.0 * delta)
 		State.RETREAT:
@@ -135,10 +159,18 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
+	# Đồng bộ điểm neo của player theo vị trí THẬT của quái sau khi di chuyển
+	if state == State.GRAB:
+		_sync_grab_anchor()
+
 
 func set_lit(lit: bool) -> void:
 	if light_reaction != null:
 		light_reaction.set_lit(lit)
+
+
+func set_attack_intent(should_grab: bool) -> void:
+	grab_on_hit = should_grab
 
 
 func change_state(next_state: State) -> void:
@@ -146,13 +178,20 @@ func change_state(next_state: State) -> void:
 		return
 
 	var prev_state := state
+	var grab_ended := (prev_state == State.GRAB and next_state != State.GRAB)
+	if grab_ended:
+		_release_grab_target()
 	if prev_state == State.ATTACK and _in_attack_session:
-		_finish_attack_session()
+		# Chuyển sang GRAB thì hoãn attack_finished tới khi grab kết thúc
+		_finish_attack_session(next_state != State.GRAB)
+		if next_state != State.GRAB:
+			grab_on_hit = false
 
 	state = next_state
 	_state_timer = 0.0
 
 	if light_reaction != null:
+		# Vẫn bật light_reaction trong GRAB để bị chiếu đèn có thể gây DAZZLED và nhả mồi
 		light_reaction.enabled = (state != State.ATTACK)
 
 	if hit_box != null:
@@ -163,6 +202,13 @@ func change_state(next_state: State) -> void:
 		_attack_hit = false
 		_in_attack_session = true
 		_face_player()
+	elif state == State.GRAB:
+		_grab_timer = 0.0
+		# Dừng hẳn ngay lúc bắt để không trượt quá điểm bắt
+		velocity.x = 0.0
+		# Chốt hướng kéo lùi cố định ngay lúc bắt, không đổi hướng đuổi theo khi player nhảy/né
+		_grab_drag_dir = float(-facing)
+		_apply_facing(int(_grab_drag_dir))
 	elif state == State.RETREAT:
 		_retreat_timer = retreat_duration
 		_face_away_from_player()
@@ -172,11 +218,18 @@ func change_state(next_state: State) -> void:
 	if sprite != null:
 		if state == State.DAZZLED:
 			sprite.modulate = dazzled_color
+		elif state == State.GRAB:
+			sprite.modulate = grab_color
 		else:
 			var exp_val: float = light_reaction.exposure if light_reaction != null else 0.0
 			sprite.modulate = base_color.lerp(lit_color, clampf(exp_val, 0.0, 1.0))
 
 	state_changed.emit(get_state_name())
+
+	# Grab kết thúc (chói, player ngất, hết giờ, hoặc ép state): giờ mới tính là xong đòn tấn công
+	if grab_ended:
+		_attack_cooldown_timer = maxf(_attack_cooldown_timer, attack_cooldown)
+		attack_finished.emit(true)
 
 
 func get_state_name() -> String:
@@ -187,6 +240,8 @@ func get_state_name() -> String:
 			return "STALK"
 		State.ATTACK:
 			return "ATTACK"
+		State.GRAB:
+			return "GRAB"
 		State.DAZZLED:
 			return "DAZZLED"
 		State.RETREAT:
@@ -209,7 +264,7 @@ func _update_unlit_timer(delta: float) -> void:
 
 
 func _evaluate_ai_transitions() -> void:
-	if state in [State.ATTACK, State.DAZZLED, State.RETREAT]:
+	if state in [State.ATTACK, State.GRAB, State.DAZZLED, State.RETREAT]:
 		return
 
 	if state == State.LURK:
@@ -220,6 +275,8 @@ func _evaluate_ai_transitions() -> void:
 			change_state(State.LURK)
 			return
 		if _can_start_attack():
+			# Mỗi đòn tấn công tự quyết định là grab hay đánh thường
+			set_attack_intent(randf() < grab_chance)
 			change_state(State.ATTACK)
 
 
@@ -268,6 +325,7 @@ func _can_step_backward() -> bool:
 		back_origin + edge_check.target_position,
 		edge_check.collision_mask
 	)
+	query.exclude = [get_rid()]  # không tự coi chính mình là sàn
 	return not space.intersect_ray(query).is_empty()
 
 
@@ -298,6 +356,71 @@ func _process_attack(delta: float) -> void:
 	velocity.x = facing * attack_speed
 
 
+func _process_grab(delta: float) -> void:
+	if _grab_target == null or not is_instance_valid(_grab_target) or _grab_target.is_fainted or _grab_target.is_dead or not _grab_target.is_grabbed:
+		_end_grab_and_retreat()
+		return
+
+	_grab_timer += delta
+	_apply_facing(int(_grab_drag_dir))
+
+	# Pha 1 (0.0s -> grab_lock_duration): đứng yên giữ chặt, chưa trừ sanity.
+	# Bị chiếu đèn tới DAZZLED trong lúc này sẽ nhả và RETREAT không mất thêm sanity.
+	if _grab_timer <= grab_lock_duration:
+		velocity.x = move_toward(velocity.x, 0.0, 900.0 * delta)
+		return
+
+	# Pha 2 (> grab_lock_duration): lôi lùi chậm theo hướng cố định + rút dần sanity
+	if _can_step_forward():
+		velocity.x = _grab_drag_dir * grab_drag_speed
+	else:
+		velocity.x = 0.0
+
+	_grab_target.take_sanity_damage(grab_sanity_drain_per_sec * delta, "stalker_grab_drag")
+	if _grab_target == null or not is_instance_valid(_grab_target) or _grab_target.is_fainted or _grab_target.sanity <= 0.0:
+		_end_grab_and_retreat()
+		return
+
+	if _grab_timer >= grab_lock_duration + grab_drag_max_duration:
+		if _grab_target != null and is_instance_valid(_grab_target) and not _grab_target.is_fainted:
+			_grab_target.take_sanity_damage(_grab_target.sanity, "stalker_grab_timeout")
+		_end_grab_and_retreat()
+
+
+func _sync_grab_anchor() -> void:
+	if _grab_target == null or not is_instance_valid(_grab_target):
+		return
+	_grab_target.update_grab_position(
+		Vector2(global_position.x + _grab_offset_x, _grab_target.global_position.y)
+	)
+
+
+func _begin_grab_with_player(p: Player) -> void:
+	if p == null or p.is_fainted or p.is_dead or p.is_grabbed:
+		return
+	_grab_target = p
+	_grab_offset_x = p.global_position.x - global_position.x
+	change_state(State.GRAB)
+	p.start_grab(self, Vector2(global_position.x + _grab_offset_x, p.global_position.y))
+
+
+func _release_grab_target() -> void:
+	if _grab_target != null and is_instance_valid(_grab_target):
+		_grab_target.release_grab(self)
+	_grab_target = null
+	_grab_timer = 0.0
+
+
+func _end_grab_and_retreat() -> void:
+	_release_grab_target()
+	change_state(State.RETREAT)
+
+
+func _start_grab_lunge_debug() -> void:
+	grab_on_hit = true
+	change_state(State.ATTACK)
+
+
 func _process_retreat(delta: float) -> void:
 	_retreat_timer -= delta
 	if _can_step_forward():
@@ -309,7 +432,7 @@ func _process_retreat(delta: float) -> void:
 		change_state(State.LURK)
 
 
-func _finish_attack_session() -> void:
+func _finish_attack_session(emit_finished: bool = true) -> void:
 	_in_attack_session = false
 	if hit_box != null:
 		hit_box.set_deferred("monitoring", false)
@@ -319,18 +442,29 @@ func _finish_attack_session() -> void:
 			_apply_threat_spike(_get_graze_spike())
 
 	_attack_cooldown_timer = maxf(_attack_cooldown_timer, attack_cooldown)
-	attack_finished.emit(_attack_hit)
+	if emit_finished:
+		attack_finished.emit(_attack_hit)
 
 
 func _on_hit_box_body_entered(body: Node2D) -> void:
 	if state != State.ATTACK or _attack_hit:
 		return
 	if body is Player:
+		var p := body as Player
 		_attack_hit = true
-		_apply_threat_spike(_get_damage_spike(), body)
-		if body.has_method("take_sanity_damage"):
-			body.call("take_sanity_damage", -1.0, "hit")
-		change_state(State.RETREAT)
+		_apply_threat_spike(_get_damage_spike(), p)
+
+		var wants_grab := grab_on_hit
+		grab_on_hit = false
+
+		# Đánh thường luôn trừ sanity. Grab chỉ trừ nếu bật grab_applies_hit_damage.
+		if not wants_grab or grab_applies_hit_damage:
+			p.take_sanity_damage(p.sanity_damage_per_hit, "hit")
+
+		if wants_grab and not p.is_fainted and not p.is_dead and not p.is_grabbed:
+			_begin_grab_with_player(p)
+		else:
+			change_state(State.RETREAT)
 
 
 func _apply_threat_spike(amount: float, target_player: Node2D = null) -> void:
@@ -369,15 +503,16 @@ func _get_director_phase() -> int:
 		_director = _find_director()
 	if _director != null and "phase" in _director:
 		return int(_director.phase)
-	return GameDirector.Phase.BUILD 
+	return GameDirector.Phase.BUILD
 
 
 func _director_allows_stalk() -> bool:
 	var p := _get_director_phase()
 	return p == GameDirector.Phase.BUILD or p == GameDirector.Phase.PEAK
-	
+
+
 func _director_is_peak() -> bool:
-	return _get_director_phase() == GameDirector.Phase.PEAK  # PEAK
+	return _get_director_phase() == GameDirector.Phase.PEAK
 
 
 func _director_is_calm() -> bool:
@@ -423,13 +558,14 @@ func _apply_facing(dir: int) -> void:
 
 
 func _on_exposure_changed(ratio: float) -> void:
-	if state == State.DAZZLED or sprite == null:
+	if state in [State.DAZZLED, State.GRAB] or sprite == null:
 		return
 	sprite.modulate = base_color.lerp(lit_color, clampf(ratio, 0.0, 1.0))
 
 
 func _on_dazzled() -> void:
-	var was_peak := _director_is_peak() or state == State.ATTACK
+	var was_grabbing := (state == State.GRAB)
+	var was_peak := _director_is_peak() or state == State.ATTACK or was_grabbing
 	_attack_cooldown_timer = maxf(_attack_cooldown_timer, attack_cooldown)
 	change_state(State.DAZZLED)
 	if was_peak:

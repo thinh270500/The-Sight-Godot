@@ -24,10 +24,14 @@ var sanity: float = 100.0
 var is_fainted: bool = false
 var is_dead: bool = false
 
+var is_grabbed: bool = false
+var grabber: Node2D = null
+
 var _gravity: float = ProjectSettings.get_setting("physics/2d/default_gravity")
 var _faint_timer: float = 0.0
 var _faint_reason: String = ""
 var _restart_timer: float = 0.0
+var _grab_anchor_pos: Vector2 = Vector2.ZERO
 
 @onready var visuals: Node2D = $Visuals
 @onready var camera: Camera2D = $Camera2D
@@ -68,6 +72,17 @@ func _physics_process(delta: float) -> void:
 		_update_animation()
 		return
 
+	if is_grabbed:
+		if grabber == null or not is_instance_valid(grabber):
+			release_grab()
+		else:
+			_apply_gravity(delta)
+			var dx := _grab_anchor_pos.x - global_position.x
+			velocity.x = clampf(dx * 16.0, -260.0, 260.0)
+			move_and_slide()
+			_update_animation()
+			return
+
 	_apply_gravity(delta)
 	_handle_jump()
 	_handle_horizontal_move(delta)
@@ -83,7 +98,7 @@ func take_sanity_damage(amount: float = -1.0, reason: String = "hit") -> void:
 		return
 	sanity = maxf(sanity - dmg, 0.0)
 	sanity_changed.emit(sanity, max_sanity)
-	if sanity > 0.0 and anim_sprite != null and anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation("Hurt"):
+	if reason == "hit" and sanity > 0.0 and anim_sprite != null and anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation("Hurt"):
 		anim_sprite.play("Hurt")
 	if sanity <= 0.0:
 		faint(reason)
@@ -99,6 +114,7 @@ func heal_sanity(amount: float) -> void:
 func faint(reason: String = "hit") -> void:
 	if is_fainted or is_dead:
 		return
+	release_grab()
 	is_fainted = true
 	_faint_reason = reason
 	_faint_timer = faint_duration
@@ -139,6 +155,33 @@ func revive(restore_sanity_ratio: float = 0.4, threat_relief: float = 25.0) -> v
 	_update_animation()
 
 
+func start_grab(by_monster: Node2D, anchor_world_pos: Vector2) -> void:
+	if is_fainted or is_dead:
+		return
+	is_grabbed = true
+	grabber = by_monster
+	_grab_anchor_pos = anchor_world_pos
+	velocity.x = 0.0
+	if anim_sprite != null and anim_sprite.sprite_frames != null and anim_sprite.sprite_frames.has_animation("Hurt"):
+		anim_sprite.play("Hurt")
+
+
+func update_grab_position(anchor_world_pos: Vector2) -> void:
+	if not is_grabbed:
+		return
+	_grab_anchor_pos = anchor_world_pos
+
+
+func release_grab(by_monster: Node2D = null) -> void:
+	if not is_grabbed:
+		return
+	if by_monster != null and grabber != null and grabber != by_monster:
+		return
+	is_grabbed = false
+	grabber = null
+	_grab_anchor_pos = Vector2.ZERO
+
+
 func _process_faint(delta: float) -> void:
 	_faint_timer = maxf(_faint_timer - delta, 0.0)
 	faint_countdown_changed.emit(_faint_timer, faint_duration)
@@ -149,6 +192,7 @@ func _process_faint(delta: float) -> void:
 func _die() -> void:
 	if is_dead:
 		return
+	release_grab()
 	is_dead = true
 	is_fainted = false
 	_restart_timer = game_over_restart_delay
@@ -184,7 +228,11 @@ func _update_animation() -> void:
 			anim_sprite.play("Faint")
 		return
 
-	# Đang phát animation Hurt ngắn thì chờ phát xong
+	if is_grabbed:
+		if anim_sprite.sprite_frames.has_animation("Hurt") and anim_sprite.animation != "Hurt":
+			anim_sprite.play("Hurt")
+		return
+
 	if anim_sprite.sprite_frames.has_animation("Hurt") and anim_sprite.animation == "Hurt" and anim_sprite.is_playing():
 		return
 

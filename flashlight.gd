@@ -46,6 +46,12 @@ signal monster_unlit(monster: Node2D)
 ## monster (3), interactable (4), item (5) KHÔNG chặn. Dùng chung cho cắt thân chùm và kiểm tra quái bị chiếu.
 @export_flags_2d_physics var los_mask: int = 32
 
+@export_group("Flicker Căng Thẳng Theo Intensity")
+@export var flicker_trigger_intensity: float = 60.0
+@export var flicker_cooldown_min: float = 2.5
+@export var flicker_cooldown_max: float = 5.0
+@export var max_flicker_drop: float = 0.55
+
 var battery: float
 var is_on: bool = false
 var locked: bool = false
@@ -55,10 +61,18 @@ var _flicker_time: float = 0.0
 var _base_energy: float
 var _beam_pts := PackedVector2Array()
 
+var _threat_system: ThreatSystem
+var _rng := RandomNumberGenerator.new()
+var _cooldown_timer: float = 2.5
+var _burst_pulses_left: int = 0
+var _pulse_timer: float = 0.0
+var _pulse_dim_active: bool = false
+
 @onready var light: PointLight2D = $Light
 
 
 func _ready() -> void:
+	_rng.randomize()
 	battery = max_battery
 	_base_energy = light.energy
 	light.enabled = false
@@ -73,6 +87,10 @@ func _ready() -> void:
 	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	material = mat
 	battery_changed.emit.call_deferred(1.0)
+
+	var p := get_parent()
+	if p != null:
+		_threat_system = p.get_node_or_null("ThreatSystem") as ThreatSystem
 
 
 func _physics_process(delta: float) -> void:
@@ -94,6 +112,8 @@ func set_on(value: bool) -> void:
 	light.enabled = is_on
 	if not is_on:
 		_beam_pts.clear()
+		_burst_pulses_left = 0
+		_pulse_dim_active = false
 	queue_redraw()
 	toggled.emit(is_on)
 
@@ -220,9 +240,13 @@ func _drain_battery(delta: float) -> void:
 
 
 func _update_flicker(delta: float) -> void:
-	if not is_on:
+	if not is_on or locked:
 		light.energy = 0.0
+		_burst_pulses_left = 0
+		_pulse_dim_active = false
 		return
+
+	# 1. Ưu tiên flicker pin yếu khi pin dưới ngưỡng
 	if battery / max_battery < flicker_threshold:
 		_flicker_time -= delta
 		if _flicker_time <= 0.0:
@@ -231,8 +255,50 @@ func _update_flicker(delta: float) -> void:
 				light.energy = 0.0
 			else:
 				light.energy = _base_energy * randf_range(0.25, 1.0)
-	else:
-		light.energy = _base_energy
+		return
+
+	# 2. Nhấp nháy vài nhịp ngắn (~2/10) khi Intensity căng thẳng
+	if _update_intensity_flicker(delta):
+		return
+
+	# Bình thường: đèn sáng đều
+	light.energy = _base_energy
+
+
+func _update_intensity_flicker(delta: float) -> bool:
+	var intensity := _threat_system.intensity if _threat_system != null else 0.0
+
+	if _burst_pulses_left > 0:
+		_pulse_timer -= delta
+		if _pulse_timer <= 0.0:
+			if not _pulse_dim_active:
+				_pulse_dim_active = true
+				var severity := clampf(
+					(intensity - flicker_trigger_intensity) / maxf(100.0 - flicker_trigger_intensity, 1.0),
+					0.25,
+					1.0
+				)
+				var drop := _rng.randf_range(0.25, max_flicker_drop) * severity
+				light.energy = maxf(_base_energy * (1.0 - drop), _base_energy * 0.15)
+				_pulse_timer = _rng.randf_range(0.04, 0.08)
+			else:
+				_pulse_dim_active = false
+				light.energy = _base_energy
+				_burst_pulses_left -= 1
+				_pulse_timer = _rng.randf_range(0.05, 0.11)
+				if _burst_pulses_left <= 0:
+					_cooldown_timer = _rng.randf_range(flicker_cooldown_min, flicker_cooldown_max)
+		return true
+
+	if intensity >= flicker_trigger_intensity:
+		_cooldown_timer -= delta
+		if _cooldown_timer <= 0.0:
+			_burst_pulses_left = _rng.randi_range(2, 3)
+			_pulse_timer = 0.0
+			_pulse_dim_active = false
+			return true
+
+	return false
 
 
 # Điểm dùng để kiểm tra chiếu sáng, ưu tiên: Marker2D "LightTarget" -> tâm CollisionShape2D -> gốc quái.
