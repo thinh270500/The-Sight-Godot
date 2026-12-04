@@ -7,6 +7,8 @@
 [ext_resource type="Script" uid="uid://b1io6bjiygokk" path="res://player/ambient_light.gd" id="4_yw30f"]
 [ext_resource type="Script" uid="uid://df2t5uxp3ge0y" path="res://player/threat_system.gd" id="5_qjkh3"]
 [ext_resource type="Resource" uid="uid://bjs2a0717f42l" path="res://Config/default_threat_config_player.tres" id="6_g6k8r"]
+[ext_resource type="Script" uid="uid://b4hp425su0rum" path="res://interaction/interact_sensor.gd" id="7_sensor"]
+[ext_resource type="Script" uid="uid://gjdlqigbq32x" path="res://inventory/inventory.gd" id="8_inv"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_1vivr"]
 size = Vector2(16, 26)
@@ -231,6 +233,9 @@ animations = [{
 "speed": 5.0
 }]
 
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_InteractSensor"]
+size = Vector2(20, 30)
+
 [node name="Player" type="CharacterBody2D" unique_id=65805963]
 position = Vector2(-1, 0)
 collision_layer = 2
@@ -268,3 +273,14 @@ script = ExtResource("4_yw30f")
 [node name="ThreatSystem" type="Node" parent="." unique_id=1895889504]
 script = ExtResource("5_qjkh3")
 config = ExtResource("6_g6k8r")
+
+[node name="InteractSensor" type="Area2D" parent="." unique_id=917487694]
+collision_mask = 24
+script = ExtResource("7_sensor")
+
+[node name="InteractSensor/CollisionShape2D" type="CollisionShape2D" parent="InteractSensor" unique_id=330051595]
+position = Vector2(0, 5)
+shape = SubResource("RectangleShape2D_InteractSensor")
+
+[node name="Inventory" type="Node" parent="." unique_id=1035136651]
+script = ExtResource("8_inv")

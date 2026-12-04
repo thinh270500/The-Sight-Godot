@@ -1,0 +1,198 @@
+[gd_scene format=3 uid="uid://b5x0iwdwett0k"]
+
+[ext_resource type="PackedScene" uid="uid://wmgt0mrl13cl" path="res://player/player.tscn" id="1_oismg"]
+[ext_resource type="Script" uid="uid://buvqhvot56b54" path="res://auto_occluder.gd" id="2_0btsk"]
+[ext_resource type="PackedScene" uid="uid://djgmjfk10auwf" path="res://monsters/test_monster.tscn" id="2_dspah"]
+[ext_resource type="PackedScene" path="res://ui/minimal_hud.tscn" id="3_minimal_hud"]
+[ext_resource type="PackedScene" uid="uid://bmloutsgwvhem" path="res://monsters/stalker.tscn" id="4_stalker"]
+[ext_resource type="Script" uid="uid://g4uyhm3cou4j" path="res://levels/factory/factory_level.gd" id="5_factory_level"]
+[ext_resource type="Script" uid="uid://drpruuiqnfaaq" path="res://interaction/exit_door.gd" id="6_exit_door"]
+[ext_resource type="Script" uid="uid://bwr6igirt6qp4" path="res://items/item_pickup.gd" id="7_item_pickup"]
+[ext_resource type="Resource" path="res://items/fuse_def.tres" id="8_fuse_def"]
+[ext_resource type="Script" uid="uid://b02bq5pfgmquk" path="res://director/director.gd" id="9_director"]
+[ext_resource type="Texture2D" uid="uid://b2blgxgxjdp3v" path="res://assets/generated/fuse.png" id="9_fuse"]
+[ext_resource type="Texture2D" uid="uid://b8k2cepnse3ir" path="res://assets/generated/exit_door.png" id="10_door"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_8vrlf"]
+size = Vector2(1280, 32)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_oismg"]
+size = Vector2(96, 16)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_0btsk"]
+size = Vector2(120, 25)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_3gsvw"]
+size = Vector2(120, 25)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_vwe8j"]
+
+[sub_resource type="Gradient" id="Gradient_s4wrv"]
+colors = PackedColorArray(1, 0.9019608, 0.6, 1, 0, 0, 0, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_s4wrv"]
+gradient = SubResource("Gradient_s4wrv")
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_Fuse"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_ExitDoor"]
+size = Vector2(40, 24)
+
+[node name="Level" type="Node2D" unique_id=1734891701]
+script = ExtResource("5_factory_level")
+
+[node name="Player" parent="." unique_id=335356017 instance=ExtResource("1_oismg")]
+position = Vector2(100, 250)
+
+[node name="Floor" type="StaticBody2D" parent="." unique_id=1067928074]
+position = Vector2(320, 316)
+collision_layer = 33
+collision_mask = 0
+script = ExtResource("2_0btsk")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Floor" unique_id=258301040]
+shape = SubResource("RectangleShape2D_8vrlf")
+
+[node name="ColorRect" type="ColorRect" parent="Floor" unique_id=2051769478]
+offset_left = -640.0
+offset_top = -16.0
+offset_right = 640.0
+offset_bottom = 16.0
+color = Color(0.788015, 0.31983626, 0.75488293, 1)
+
+[node name="PlatformA" type="StaticBody2D" parent="." unique_id=700151409]
+position = Vector2(205, 216)
+collision_mask = 0
+script = ExtResource("2_0btsk")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PlatformA" unique_id=1862525565]
+shape = SubResource("RectangleShape2D_oismg")
+
+[node name="ColorRect" type="ColorRect" parent="PlatformA" unique_id=974414382]
+offset_left = -48.0
+offset_top = -7.0
+offset_right = 48.0
+offset_bottom = 9.0
+color = Color(0.38219717, 0.60730124, 0.32466212, 1)
+metadata/_edit_use_anchors_ = true
+
+[node name="WallA" type="StaticBody2D" parent="PlatformA" unique_id=454648680]
+position = Vector2(-513, 26)
+rotation = 1.5707964
+collision_mask = 0
+script = ExtResource("2_0btsk")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PlatformA/WallA" unique_id=1252365624]
+shape = SubResource("RectangleShape2D_0btsk")
+
+[node name="ColorRect" type="ColorRect" parent="PlatformA/WallA" unique_id=1634456630]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -58.58
+offset_top = -12.064209
+offset_right = 59.03157
+offset_bottom = 11.612572
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.38219717, 0.60730124, 0.32466212, 1)
+metadata/_edit_use_anchors_ = true
+
+[node name="WallB" type="StaticBody2D" parent="PlatformA" unique_id=757052113]
+position = Vector2(718, -34)
+rotation = 1.5707964
+collision_mask = 0
+script = ExtResource("2_0btsk")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PlatformA/WallB" unique_id=1439512484]
+shape = SubResource("RectangleShape2D_3gsvw")
+
+[node name="ColorRect" type="ColorRect" parent="PlatformA/WallB" unique_id=764791350]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -59.0
+offset_top = -13.0
+offset_right = 58.611572
+offset_bottom = 10.676818
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.38219717, 0.60730124, 0.32466212, 1)
+metadata/_edit_use_anchors_ = true
+
+[node name="CanvasModulate" type="CanvasModulate" parent="." unique_id=1875307427]
+color = Color(0.05882353, 0.07058824, 0.101960786, 1)
+
+[node name="SpawnPoint" type="Marker2D" parent="." unique_id=1338512750]
+position = Vector2(100, 250)
+
+[node name="Fuse1" type="Area2D" parent="." unique_id=24958450]
+position = Vector2(152, 289)
+collision_layer = 16
+script = ExtResource("7_item_pickup")
+item_def = ExtResource("8_fuse_def")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Fuse1" unique_id=1628033444]
+shape = SubResource("RectangleShape2D_vwe8j")
+
+[node name="Sprite2D" type="Sprite2D" parent="Fuse1" unique_id=434941659]
+position = Vector2(-9.536743e-07, 1.7881393e-06)
+scale = Vector2(0.31250003, 0.31249994)
+texture = ExtResource("9_fuse")
+
+[node name="PointLight2D" type="PointLight2D" parent="Fuse1" unique_id=1911469585]
+color = Color(1, 0.8235294, 0.4, 1)
+energy = 0.7
+texture = SubResource("GradientTexture2D_s4wrv")
+
+[node name="Fuse2" type="Area2D" parent="." unique_id=58108640]
+position = Vector2(224, 289)
+collision_layer = 16
+script = ExtResource("7_item_pickup")
+item_def = ExtResource("8_fuse_def")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Fuse2" unique_id=787581791]
+shape = SubResource("RectangleShape2D_Fuse")
+
+[node name="Sprite2D" type="Sprite2D" parent="Fuse2" unique_id=284327895]
+position = Vector2(4.887581e-06, 4.887581e-06)
+scale = Vector2(0.3124997, 0.3124997)
+texture = ExtResource("9_fuse")
+
+[node name="PointLight2D" type="PointLight2D" parent="Fuse2" unique_id=1244467267]
+color = Color(1, 0.8235294, 0.4, 1)
+energy = 0.7
+texture = SubResource("GradientTexture2D_s4wrv")
+
+[node name="ExitDoor" type="Area2D" parent="." unique_id=102217510]
+z_index = -1
+position = Vector2(300, 280)
+collision_layer = 8
+script = ExtResource("6_exit_door")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="ExitDoor" unique_id=1222418585]
+shape = SubResource("RectangleShape2D_ExitDoor")
+
+[node name="Sprite2D" type="Sprite2D" parent="ExitDoor" unique_id=1301065632]
+texture = ExtResource("10_door")
+
+[node name="TestMonster" parent="." unique_id=396711921 instance=ExtResource("2_dspah")]
+position = Vector2(-242, 262)
+
+[node name="TestMonster2" parent="." unique_id=2128252294 instance=ExtResource("2_dspah")]
+position = Vector2(946, 286)
+
+[node name="Stalker" parent="." unique_id=404270041 instance=ExtResource("4_stalker")]
+position = Vector2(328, 226)
+
+[node name="Director" type="Node" parent="." unique_id=678977992]
+script = ExtResource("9_director")
+
+[node name="Minimal HUD" parent="." unique_id=1280677970 instance=ExtResource("3_minimal_hud")]
